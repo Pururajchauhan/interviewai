@@ -370,6 +370,16 @@ story += [
         "The candidate also reads formal instructions: answer in the selected language, "
         "remain visible on camera, do not switch tabs, and do not leave fullscreen mode."
     ),
+    P("Camera and Microphone Check", h3),
+    P(
+        "Before the interview begins, the configuration screen provides a formal camera "
+        "and microphone check. Permission for both devices is requested together during "
+        "setup, with a live camera preview and a clear microphone status, so permission "
+        "is settled before the first question. If permission is blocked — including the "
+        "Android overlay block, where a floating chat bubble prevents the browser from "
+        "asking — formal on-screen guidance explains how to resolve it, and typed "
+        "answers remain available throughout."
+    ),
     P("Step 5: Interview Room", h2),
     P(
         "The interview room uses a split-screen video-call layout. The animated AI "
@@ -405,6 +415,15 @@ story += [
         "by frequency. For every question, it shows the question, the candidate's answer, "
         "score, word count, filler count, time taken, specific mistakes, missing key "
         "concepts, what a strong answer should include, and a practical improvement tip."
+    ),
+    P("Session Recovery After Refresh", h3),
+    P(
+        "The full session — candidate details, resume, configuration, current question, "
+        "answers, transcript, integrity events, and remaining time — is saved in the "
+        "browser as the interview progresses. Refreshing or reopening the page does not "
+        "lose progress: a \u201cResume Your Interview\u201d prompt restores the session where it "
+        "left off, and a completed report can be reopened. The saved session is cleared "
+        "only when the candidate explicitly starts over."
     ),
     P("Step 9: History and Repeated Practice", h2),
     P(
@@ -552,22 +571,31 @@ story += [
     P("Silence and Pause Behaviour", h3),
     make_table([
         ["Situation", "System response"],
-        ["Silence for about 7 seconds", "Avatar changes to the waiting-patiently state."],
-        ["Silence for about 14 seconds", "“Please take your time. There is no hurry.”"],
-        ["Silence for about 30 seconds", "“Would you like me to repeat the question?”"],
-        ["Silence for about 55 seconds", "A reassuring check-in is given."],
-        ["Candidate stops mid-answer for about 12 seconds", "“I see. Please continue whenever you are ready, or submit your answer if you have finished.”"],
-        ["Answer develops well", "Live acknowledgements such as “Yes, please continue”, “I see”, “Interesting — please continue”, and “Understood”."],
-        ["Answer greatly exceeds the time budget", "A formal time check is given, followed if necessary by a polite interruption."],
+        ["Microphone open for answering", "The interviewer stays completely silent. No spoken prompts and no spoken acknowledgements; guidance is visual on-screen text only."],
+        ["Candidate actively speaking or typing", "Complete silence from the interviewer. Recent speech activity resets every silence timer."],
+        ["Silence for about 10 seconds", "Avatar changes to the waiting-patiently state (visual only)."],
+        ["Silence for about 20 seconds, microphone closed", "“Please take your time. There is no hurry.” With the microphone open, the same guidance is shown as text only."],
+        ["Silence for about 40 seconds, microphone closed", "“Would you like me to repeat the question?” With the microphone open, shown as text only."],
+        ["Silence for about 75 seconds, microphone closed", "A reassuring check-in is given."],
+        ["Candidate stops mid-answer", "No interruption for ordinary pauses. Only after about 25 seconds of complete silence does the interviewer check in — by voice only if the microphone is closed, otherwise as on-screen text."],
+        ["Answer develops well", "Live acknowledgements such as “Yes, please continue”, “I see”, and “Understood” appear as visual status text only, never spoken over the candidate."],
+        ["Answer greatly exceeds the time budget", "An on-screen note asks the candidate to conclude shortly. The interviewer never talks over the candidate to manage time."],
         ["Repeated short answers or heavy fillers", "Nervousness is detected and the interviewer adopts a supportive tone."],
     ], [58 * mm, 112 * mm]),
     P(
         "The per-question time budget is calculated from the selected duration divided "
-        "by the number of questions, with a minimum budget. A time check is triggered "
-        "when a substantial answer exceeds approximately 1.5 times the budget. A polite "
-        "interruption is triggered once when the answer exceeds 230 words or "
-        "approximately 2.2 times the budget. Each prompt is controlled so that it does "
-        "not repeat continuously."
+        "by the number of questions, with a minimum budget. It is shown on screen as a "
+        "suggested time. A long answer produces only an on-screen note; there is no "
+        "spoken interruption. Each prompt is controlled so that it does not repeat "
+        "continuously, and any candidate speech or typing resets the silence timers."
+    ),
+    callout(
+        "Strict microphone rule",
+        "When the candidate opens the microphone to answer, the robot stays completely "
+        "silent. Text-to-speech is used only when the microphone is closed: question "
+        "delivery, the reaction after an answer is submitted, and the closing. Silence "
+        "prompts during an open microphone are visual text only, never spoken.",
+        GREEN_BG,
     ),
     P("Interviewer Modes", h3),
     make_table([
@@ -599,6 +627,25 @@ story += [
         "localhost, and explicit browser permission. If permission is denied, the "
         "interface explains the situation and the interview can continue with typed "
         "answers and the remaining monitoring features."
+    ),
+    P("Transcript Accuracy: Deduplication and Echo Prevention", h3),
+    P(
+        "Speech recognition delivers interim (unconfirmed) and final results, and "
+        "browsers re-deliver earlier finals with every new event and after automatic "
+        "restarts. A dedicated transcript builder therefore tracks each result index, "
+        "appends only new final results exactly once, replaces interim text instead of "
+        "appending it, ignores finals replayed after a restart, and removes identical "
+        "consecutive segments. A repetition guard also collapses exact repeated "
+        "sentences before scoring and display, so a recognition loop can never inflate "
+        "a score or clutter the report."
+    ),
+    P(
+        "Echo is prevented in three ways. The microphone opens only for answering, "
+        "never while the interviewer is speaking. Recognition results are ignored "
+        "while the interviewer speaks and for a short buffer of about 600 milliseconds "
+        "afterwards. Finally, any recognised segment matching the interviewer's recent "
+        "speech is stripped or discarded, so the robot's own voice can never enter the "
+        "candidate's answer."
     ),
     P("6.6 Hindi Detection and the Language Rule", h2),
     P(
@@ -646,9 +693,14 @@ story += [
         ["Check", "How it works", "Purpose"],
         ["Face presence", "The browser FaceDetector API checks the video at intervals where supported.", "Detects whether the candidate has left the camera view."],
         ["Multiple faces", "The detector can return more than one face.", "Warns when another person appears in the frame."],
-        ["Approximate gaze direction", "Face position and size are used as an approximation of attention and looking away.", "Encourages eye contact and attentiveness."],
+        ["Approximate gaze direction", "Face centre position approximates looking sideways or down. A single glance is recorded silently; repeated looking down or sideways becomes a violation.", "Detects behaviour patterns that can indicate a phone, second device, or notes."],
+        ["Repeated gaze-away pattern", "Frequent looking away within a short window is flagged as a possible-second-device pattern.", "Records the pattern for review without claiming to see the device."],
+        ["Long pause after looking away", "Looking away followed by an unusually long silence before continuing is flagged once per episode.", "Can indicate reading from another device or notes."],
         ["Tab switching", "The document visibilitychange event is monitored.", "Detects movement to another browser tab or application."],
+        ["Window blur", "The interview window losing focus is monitored.", "Detects switching to another application."],
         ["Fullscreen exit", "The fullscreenchange event is monitored.", "Detects leaving the controlled interview environment."],
+        ["Paste into answer box", "Paste and drag-and-drop into the answer box are blocked and logged.", "Answers must be spoken or typed directly."],
+        ["Right-click and developer-tools shortcuts", "Context-menu attempts and shortcuts such as F12 or Ctrl+Shift+I are blocked and logged.", "Discourages inspecting or manipulating the interview page."],
         ["Integrity score", "Each recorded event reduces the score from 100.", "Provides a measurable conduct result."],
         ["Event log", "Every event is stored with time and description.", "Makes the report transparent and reviewable."],
     ], [38 * mm, 68 * mm, 64 * mm]),
@@ -657,12 +709,23 @@ story += [
         "strong score, amber for a warning range, and red for a low score. The final "
         "integrity score contributes directly to the pass/fail decision."
     ),
+    P(
+        "Warnings escalate formally. The first violation shows an on-screen warning. "
+        "Repeated violations deduct increasing integrity points and are flagged in the "
+        "report and review with timestamps. Severe repeated violations — such as "
+        "multiple faces, repeated tab switching, pasting, developer-tools attempts, or "
+        "extended face absence — end the interview with a formal message, and the "
+        "report records that it was terminated. Warnings are visual only, so they never "
+        "interrupt a candidate who is speaking."
+    ),
     callout(
         "Honest technical position",
-        "Face and gaze detection are approximations and depend on browser support. "
-        "InterviewAI is a practice and training system, not a high-stakes examination "
-        "proctoring product. This limitation is stated in the interface, README, and "
-        "this document.",
+        "A browser cannot see a second phone or another device in the room. It detects "
+        "behaviour patterns that suggest one — repeated looking down or sideways, long "
+        "face absence, switching away, pasting — and records them for review. Face and "
+        "gaze detection are approximations and depend on browser support. InterviewAI "
+        "is a practice and training system, not a high-stakes examination proctoring "
+        "product. This limitation is stated in the interface, README, and this document.",
         AMBER_BG,
     ),
     P("6.8 Scoring System", h2),
@@ -777,6 +840,10 @@ story += [
         ["src/main.jsx", "React application entry point."],
         ["src/App.jsx", "Main application: screens, workflow, interview room, avatar, proctoring, report, review, and history."],
         ["src/engine.js", "Core engine: resume parsing, question banks, question generation, scoring, reactions, follow-ups, Hindi detection, localisation, agent prompts, nervousness detection, and mistake analysis."],
+        ["src/speech.js", "Transcript builder with deduplication and echo prevention, repetition collapse, and the interviewer timing rules including the microphone-open silence rule."],
+        ["src/proctoring.js", "Violation definitions, escalating warnings and deductions, gaze-pattern tracking, long-pause detection, and termination rules."],
+        ["src/session.js", "Session persistence for refresh recovery and microphone-status guidance."],
+        ["tests/", "Automated tests for transcript building, timing rules, proctoring, and session recovery."],
         ["src/styles.css", "Complete visual design system, layout, animations, meters, cards, and responsive styling."],
         ["docs/InterviewAI-Project-Explanation.pdf", "This complete workflow and explanation document."],
         ["docs/generate_explanation_pdf.py", "Python script that generates this PDF."],
@@ -896,17 +963,20 @@ qa = [
     (
         "4. How does the AI interviewer behave like a real interviewer?",
         "It uses a conversational state machine. It knows whether it is speaking, "
-        "listening, waiting, or thinking. It reacts to answer quality, asks follow-ups, "
-        "waits during silence, prompts gently, detects a mid-answer pause, manages the "
-        "per-question time budget, notices nervousness, and closes formally."
+        "listening, waiting, or thinking. It reacts to answer quality and asks "
+        "follow-ups, but it never interrupts: while the candidate's microphone is open "
+        "it stays completely silent, acknowledgements are visual text only, and spoken "
+        "prompts happen only with the microphone closed after a genuine long silence. "
+        "It also notices nervousness and closes formally."
     ),
     (
         "5. How are silence and pauses handled?",
-        "After approximately seven seconds the avatar enters a waiting state. Gentle "
-        "prompts follow at longer intervals, including an offer to repeat the question. "
-        "If the candidate stops in the middle of an answer, the interviewer asks them "
-        "to continue when ready or submit if finished. Prompts are controlled so they "
-        "do not repeat continuously."
+        "Recent speech or typing resets every silence timer, so the interviewer never "
+        "speaks while the candidate is active. After about twenty seconds of silence "
+        "it gently says to take time, and after about forty seconds it offers to repeat "
+        "the question — by voice only when the microphone is closed; with the "
+        "microphone open the same guidance is visual text only. A mid-answer pause is "
+        "not interrupted unless complete silence lasts about twenty-five seconds."
     ),
     (
         "6. How does Hindi and English support work?",
@@ -918,14 +988,18 @@ qa = [
     ),
     (
         "7. How does camera proctoring work?",
-        "The camera feed is monitored for face presence, multiple faces, and approximate "
-        "gaze direction where the browser FaceDetector API is available. Tab switches "
-        "and fullscreen exits are monitored through browser events. Every event is "
-        "timestamped and reduces the integrity score."
+        "The camera feed is monitored for face presence, multiple faces, and repeated "
+        "looking down or sideways where the browser FaceDetector API is available. Tab "
+        "switches, window blur, fullscreen exits, pasting into the answer box, "
+        "right-click and developer-tools shortcuts, and unusually long pauses after "
+        "looking away are also monitored. The first violation warns on screen; repeats "
+        "deduct increasing integrity points; severe repeated violations end the "
+        "interview. Every event is timestamped for the report and review."
     ),
     (
         "8. What are the limits of proctoring?",
-        "It is an approximation for practice. FaceDetector support varies by browser, "
+        "A browser cannot see a second phone or another device directly; it detects "
+        "behaviour patterns that suggest one. FaceDetector support varies by browser, "
         "and gaze estimation is not dedicated eye tracking. The interface and "
         "documentation state this clearly. It should not be presented as a high-stakes "
         "examination proctoring system."
