@@ -17,12 +17,14 @@ The application runs entirely in the browser. It requires no paid services, no A
 - **Camera proctoring.** Candidate camera feed with face-presence detection where the browser supports it, multiple-face and no-face warnings, approximate gaze-away detection, tab-switch detection, and fullscreen-exit detection. A live integrity score and a timestamped event log are maintained.
 - **Scoring and report.** Each answer is scored for depth, relevance, structure, and clarity (including filler-word detection). The final report gives an overall score, a pass or fail result, strengths, areas for improvement, question-wise feedback, and the integrity report. The report can be downloaded.
 - **Interview review.** After the interview, a detailed review shows every mistake made: answers that were too short, missing key concepts, filler words, absence of a concrete example, weak structure, Hindi used in an English interview, long delays, and conduct events with timestamps. Each question includes what a strong answer should contain and specific improvement tips, with a summary of the top mistakes to fix first.
+- **Camera and microphone check.** Before the interview begins, the configuration screen offers a formal device check. Camera and microphone permission are requested together during setup, with a live camera preview and a clear microphone status, so permission is settled before the first question. If permission is blocked, formal on-screen guidance explains how to resolve it, and typed answers remain available throughout.
+- **Session recovery.** The full session — candidate details, resume, configuration, current question, answers, transcript, integrity events, and remaining time — is saved in the browser as the interview progresses. Refreshing or reopening the page does not lose progress: a "Resume Your Interview" prompt restores the session where it left off, and a completed report can be reopened. The saved session is cleared only when the candidate explicitly starts over.
 - **Interview history.** Past interviews are stored in the browser; each can be reopened in the detailed review.
 
 ## How It Works
 
 1. **Candidate details.** The candidate enters formal details and uploads a resume. Details are validated before proceeding. Resume parsing happens locally; no data leaves the browser.
-2. **Configuration.** The system displays the interview focus detected from the resume. The candidate selects the interview language, difficulty, duration, number of questions, and interviewer mode, and reads the formal instructions.
+2. **Configuration and device check.** The system displays the interview focus detected from the resume. The candidate selects the interview language, difficulty, duration, number of questions, and interviewer mode, tests the camera and microphone (permission for both is requested together at this stage), and reads the formal instructions.
 3. **Question generation.** The engine combines an introduction question, questions about the candidate's projects and skills, focus-specific questions from the detected focus area's question bank, and a closing question. Difficulty adds an advanced problem-solving question.
 4. **Live interview.** The interviewer speaks each question. After each answer, the engine scores the answer, selects a reaction appropriate to the interviewer mode and answer quality, and may insert an adaptive follow-up question — for example, probing a tool the candidate mentioned, or requesting a concrete example after a brief answer.
 5. **Proctoring.** During the interview, the system monitors face presence (using the browser's FaceDetector API where available), tab visibility, and fullscreen state. Each event reduces the integrity score and is logged with a timestamp.
@@ -38,7 +40,7 @@ The application runs entirely in the browser. It requires no paid services, no A
 | Speech input | Web Speech API — SpeechRecognition |
 | Camera | getUserMedia |
 | Face detection | Browser FaceDetector API, where supported |
-| Storage | Browser localStorage (interview history) |
+| Storage | Browser localStorage (session recovery and interview history) |
 | Hosting | Any static host, for example Vercel |
 
 ## Running Locally
@@ -57,6 +59,10 @@ Then open the local address shown in the terminal. Camera and microphone feature
 3. Import this repository. Vercel detects Vite automatically.
 4. Select **Deploy**. No environment variables are required.
 5. Share the generated link. Camera and microphone work on the HTTPS deployment.
+
+## Microphone Permission on Android
+
+If Android Chrome shows "This site can't ask for your permission — close any bubbles or overlays from other apps", the permission prompt is being blocked by a floating window from another application. Please close any chat bubbles or overlays (such as chat heads), then use the **Test Camera and Microphone** button again. Permission may also be granted manually: tap the lock or tune icon in the browser address bar, open **Site settings**, and set **Microphone** to **Allow**. Google Chrome gives the most reliable voice input. If voice input remains unavailable, every question can be answered by typing.
 
 ## Limitations
 
