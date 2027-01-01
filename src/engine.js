@@ -1,5 +1,8 @@
 // InterviewAI question engine, resume parsing and scoring.
 // Everything runs in the browser. No API keys and no paid services are used.
+import { collapseRepeatedSentences } from "./speech.js";
+
+export { collapseRepeatedSentences };
 
 export const FOCUS_AREAS = ["Data Analyst", "Data Science", "Web Development", "General"];
 export const MODES = ["Friendly", "Professional", "Strict"];
@@ -141,7 +144,9 @@ const FILLERS = ["um","uh","like","you know","basically","actually","so yeah","i
 const STRUCTURE = ["first","second","finally","because","for example","as a result","in my experience","i learned","the outcome","my role"];
 
 export function scoreAnswer(answer, question) {
-  const text = (answer || "").trim();
+  // Collapse any speech-recognition repetition loop before scoring, so a
+  // duplicated transcript can never inflate the score.
+  const text = collapseRepeatedSentences(answer || "");
   const words = text.split(/\s+/).filter(Boolean);
   const lower = text.toLowerCase();
   if (words.length < 3) {
@@ -294,9 +299,13 @@ const STRUCTURE_MARKERS = ["first", "second", "finally", "because", "therefore",
 
 export function analyzeAnswer(result, language) {
   const mistakes = [];
-  const answer = (result.answer || "").trim();
+  // Stored answers from older sessions may contain recognition loops;
+  // collapse them and recompute counts so the review stays truthful.
+  const answer = collapseRepeatedSentences(result.answer || "");
   const lower = answer.toLowerCase();
-  const words = result.words ?? answer.split(/\s+/).filter(Boolean).length;
+  const words = answer.split(/\s+/).filter(Boolean).length;
+  const fillers = ["um","uh","like","you know","basically","actually","so yeah","i mean"]
+    .reduce((n, f) => n + (lower.split(f).length - 1), 0);
   const keywords = result.keywords || [];
   const missing = keywords.filter((k) => !lower.includes(String(k).toLowerCase()));
   if (!answer || words < 3) mistakes.push({ type: "No answer given", detail: "The question was left unanswered. Even a partial structured attempt scores better than silence." });
@@ -308,8 +317,8 @@ export function analyzeAnswer(result, language) {
     mistakes.push({ type: "No concrete example", detail: "No specific project, situation or example was given. Interviewers look for evidence, not only definitions." });
   if (answer && words >= 25 && !STRUCTURE_MARKERS.some((m) => lower.includes(m)))
     mistakes.push({ type: "Weak answer structure", detail: "The answer was not organised. Use a clear order: situation, action, result." });
-  if ((result.fillers || 0) >= 3)
-    mistakes.push({ type: "Excessive filler words", detail: `${result.fillers} filler words (such as "um", "like", "basically") were detected. Pause briefly instead of filling silence.` });
+  if (fillers >= 3)
+    mistakes.push({ type: "Excessive filler words", detail: `${fillers} filler words (such as "um", "like", "basically") were detected. Pause briefly instead of filling silence.` });
   if (result.hindiUsed)
     mistakes.push({ type: "Hindi used in an English interview", detail: "The candidate first responded in Hindi and was formally instructed to respond in English." });
   if (result.responseSeconds && result.responseSeconds > 90)
@@ -343,6 +352,10 @@ export function topMistakes(results, events, language) {
 }
 
 // ---------- Conversational agent behaviour ----------
+// Strict timing rule: while the candidate's microphone is open, the
+// interviewer stays completely silent; prompts are visual text only.
+// Spoken prompts happen only with the microphone closed, after a genuine
+// long silence (see decideAgentAction in speech.js).
 export const AGENT_PROMPTS = {
   English: {
     takeTime: "Please take your time. There is no hurry.",
@@ -352,6 +365,8 @@ export const AGENT_PROMPTS = {
     tooLong: "Thank you for the detailed explanation. In the interest of time, let us move to the next question.",
     timeCheck: "We should keep an eye on the time for this question. Please conclude your answer shortly.",
     supportive: "You are doing well. Please relax and answer in your own words; there is no need to rush.",
+    longAnswerNote: "Note: this answer is becoming long. Please conclude shortly so that all questions can be covered.",
+    waiting: "Waiting patiently. Please begin whenever you are ready.",
   },
   Hindi: {
     takeTime: "कृपया अपना समय लीजिए। कोई शीघ्रता नहीं है।",
@@ -361,12 +376,15 @@ export const AGENT_PROMPTS = {
     tooLong: "विस्तृत विवरण के लिए धन्यवाद। समय को ध्यान में रखते हुए, आइए अगले प्रश्न की ओर बढ़ें।",
     timeCheck: "इस प्रश्न के लिए समय का ध्यान रखना चाहिए। कृपया अपना उत्तर शीघ्र समाप्त कीजिए।",
     supportive: "आप अच्छा कर रहे हैं। कृपया सहज रहें और अपने शब्दों में उत्तर दें; शीघ्रता की कोई आवश्यकता नहीं है।",
+    longAnswerNote: "टिप्पणी: यह उत्तर लंबा हो रहा है। कृपया शीघ्र समाप्त कीजिए ताकि सभी प्रश्न पूरे हो सकें।",
+    waiting: "धैर्यपूर्वक प्रतीक्षा की जा रही है। जब आप तैयार हों, कृपया प्रारंभ कीजिए।",
   },
 };
 export function agentPrompt(language, key) {
   return (AGENT_PROMPTS[language] || AGENT_PROMPTS.English)[key];
 }
 // Real-time acknowledgement based on the answer as it develops.
+// Visual status text only — never spoken while the candidate answers.
 export function liveAcknowledgement(answer, language) {
   const words = (answer || "").split(/\s+/).filter(Boolean).length;
   const lower = (answer || "").toLowerCase();
