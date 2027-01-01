@@ -305,3 +305,6 @@ footer{text-align:center;color:var(--faint);padding:22px 12px 6px;font-size:13px
 .micBar span{display:inline-flex;align-items:center;gap:9px}
 .micHint{color:var(--muted);font-weight:500}
 @media(max-width:640px){.deviceCheck{grid-template-columns:1fr}}
+.proctorWarning{color:#fecdd3;background:rgba(225,29,72,.13);border:1px solid rgba(251,113,133,.55);
+  border-radius:14px;padding:14px 18px;margin:14px 0;font-weight:600;line-height:1.65;
+  box-shadow:0 10px 30px rgba(225,29,72,.16)}
