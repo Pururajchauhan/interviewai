@@ -283,3 +283,25 @@ footer{text-align:center;color:var(--faint);padding:22px 12px 6px;font-size:13px
 .detectedLabel{color:var(--muted);font-size:12.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
 .detectedFocus strong{font-size:21px;letter-spacing:-.01em}
 .detectedNote{color:#c9d7ee;font-size:14px;line-height:1.65}
+
+/* ---------- Session restore, device check, microphone status ---------- */
+.resumeBanner{border-color:var(--line-strong);border-left:3px solid var(--accent2);
+  background:linear-gradient(140deg,rgba(56,189,248,.14),rgba(45,212,191,.09)),var(--panel)}
+.resumeBanner h2{margin-bottom:10px}
+.resumeBanner p{color:#c9d7ee;line-height:1.75;margin:0 0 6px}
+.deviceCheck{display:grid;grid-template-columns:minmax(220px,340px) 1fr;gap:20px;align-items:center}
+.devicePreview{position:relative;border-radius:17px;overflow:hidden;background:#020617;
+  border:1px solid var(--line);min-height:190px;display:grid;place-items:center}
+.previewCam{min-height:190px;height:190px;border:none;border-radius:17px}
+.deviceStatus p{display:flex;align-items:center;gap:10px;color:#dbe7fa;font-weight:600;margin:10px 0}
+.statusDot{width:10px;height:10px;border-radius:50%;flex:none;background:#64748b}
+.statusDot.ok{background:var(--good);box-shadow:0 0 10px rgba(52,211,153,.85)}
+.statusDot.checking{background:var(--warn);box-shadow:0 0 10px rgba(251,191,36,.8);animation:blinkdot 1s ease-in-out infinite}
+.statusDot.bad{background:var(--bad);box-shadow:0 0 10px rgba(251,113,133,.8)}
+.statusDot.idle{background:#64748b}
+.micNotice{line-height:1.7;text-align:left}
+.micBar{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;justify-content:space-between;
+  color:#dbe7fa;font-weight:600;font-size:14.5px;margin-bottom:12px}
+.micBar span{display:inline-flex;align-items:center;gap:9px}
+.micHint{color:var(--muted);font-weight:500}
+@media(max-width:640px){.deviceCheck{grid-template-columns:1fr}}
