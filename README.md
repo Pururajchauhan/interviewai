@@ -1,0 +1,95 @@
+# InterviewAI — Live AI Interview Practice
+
+InterviewAI is a formal, browser-based interview practice platform. An animated AI interviewer conducts a live interview on screen, in the manner of a video call. Questions are generated from the candidate's uploaded resume together with a curated question bank for the selected role. The candidate answers by voice or by typing, the camera monitors presence and conduct, and at the conclusion the system produces a formal performance report with a pass or fail result.
+
+The application runs entirely in the browser. It requires no paid services, no API keys, and no backend server.
+
+## Features
+
+- **Resume-based questions.** Upload a PDF or text resume, or paste the resume text. The system extracts the candidate's name, skills, and projects in the browser using pdf.js, and asks questions about them.
+- **Configurable interview.** Select the interview language (English or Hindi), role (Data Analyst, Data Science, Web Development, Human Resources / General), difficulty, duration (5, 15, 30, or 60 minutes), number of questions, and interviewer mode (Friendly, Professional, or Strict).
+- **Animated AI interviewer.** A formally presented interviewer avatar with speaking, listening, and thinking expressions, blinking, and nodding. The interviewer greets the candidate, reacts to each answer, asks follow-up questions based on what the candidate said, and closes the interview professionally.
+- **Voice interaction.** Questions are spoken using the Web Speech API (text-to-speech). Answers may be given by voice using speech recognition (en-IN for English, hi-IN for Hindi), with a typed-answer option always available.
+- **Language rule.** The candidate selects Hindi or English before the interview. In an English interview, a Hindi response is detected (Devanagari script or common Hindi/Hinglish words), the interviewer formally instructs the candidate to respond in English, the question is repeated, and repeated occurrences are recorded in the report. In a Hindi interview, the interviewer speaks formal Hindi throughout.
+- **Camera proctoring.** Candidate camera feed with face-presence detection where the browser supports it, multiple-face and no-face warnings, approximate gaze-away detection, tab-switch detection, and fullscreen-exit detection. A live integrity score and a timestamped event log are maintained.
+- **Scoring and report.** Each answer is scored for depth, relevance, structure, and clarity (including filler-word detection). The final report gives an overall score, a pass or fail result, strengths, areas for improvement, question-wise feedback, and the integrity report. The report can be downloaded.
+- **Interview history.** Past interview results are stored in the browser with their scores.
+
+## How It Works
+
+1. **Setup.** The candidate uploads a resume and configures the interview. Resume parsing happens locally; no resume data leaves the browser.
+2. **Question generation.** The engine combines an introduction question, questions about the candidate's projects and skills, role-specific questions from the question bank, and a closing question. Difficulty adds an advanced problem-solving question.
+3. **Live interview.** The interviewer speaks each question. After each answer, the engine scores the answer, selects a reaction appropriate to the interviewer mode and answer quality, and may insert an adaptive follow-up question — for example, probing a tool the candidate mentioned, or requesting a concrete example after a brief answer.
+4. **Proctoring.** During the interview, the system monitors face presence (using the browser's FaceDetector API where available), tab visibility, and fullscreen state. Each event reduces the integrity score and is logged with a timestamp.
+5. **Result.** The overall score is the mean of the per-answer scores. The candidate passes with an overall score of at least 55 and an integrity score of at least 60.
+
+## Technology
+
+| Component | Technology |
+|---|---|
+| Front end | React with Vite |
+| Resume parsing | pdf.js (in-browser PDF text extraction) |
+| Speech output | Web Speech API — SpeechSynthesis |
+| Speech input | Web Speech API — SpeechRecognition |
+| Camera | getUserMedia |
+| Face detection | Browser FaceDetector API, where supported |
+| Storage | Browser localStorage (interview history) |
+| Hosting | Any static host, for example Vercel |
+
+## Running Locally
+
+```bash
+npm install
+npm run dev
+```
+
+Then open the local address shown in the terminal. Camera and microphone features require a secure context (localhost or HTTPS) and browser permission.
+
+## Deployment on Vercel
+
+1. Push this repository to GitHub.
+2. Sign in to Vercel and select **Add New → Project**.
+3. Import this repository. Vercel detects Vite automatically.
+4. Select **Deploy**. No environment variables are required.
+5. Share the generated link. Camera and microphone work on the HTTPS deployment.
+
+## Limitations
+
+- Speech recognition is best supported in Chrome and Edge. Where it is unavailable, the typed-answer option remains fully functional.
+- Face and gaze detection are approximations. The FaceDetector API is not available in every browser; where it is absent, tab-switch and fullscreen monitoring still operate, and the interface states this clearly.
+- Scoring is a transparent heuristic based on answer depth, keyword relevance, structure, and clarity. It is a practice aid, not a substitute for human evaluation.
+- Hindi detection uses script and common-word matching; it is designed to catch clear Hindi responses during an English interview, not to classify every mixed sentence perfectly.
+
+## Understanding the Project — Viva Points
+
+**What problem does this project solve?**
+Candidates often have no structured way to practise a realistic interview. InterviewAI provides a formal, resume-based mock interview with voice interaction, conduct monitoring, and measurable feedback, at no cost.
+
+**Why does everything run in the browser?**
+It keeps the project free to host, protects candidate privacy because the resume never leaves the device, and removes the need for API keys or a backend.
+
+**How are questions generated from the resume?**
+The resume text is extracted with pdf.js, then matched against a skills dictionary and project lines. Those skills and projects become interview questions, combined with a role-based question bank.
+
+**How does the interviewer react like a real interviewer?**
+Each answer is scored immediately. The reaction depends on the score, the answer length, and the selected mode. Follow-up questions are inserted when the candidate mentions a tool or gives a brief answer.
+
+**How does proctoring work, and what are its limits?**
+Face presence, multiple faces, and approximate gaze direction are checked periodically where the browser supports face detection. Tab switches and fullscreen exits are always detected. It is an approximation suitable for practice, not a high-stakes examination system.
+
+**How is pass or fail decided?**
+The mean answer score must be at least 55, and the integrity score must remain at least 60.
+
+**How does the language rule work?**
+The candidate chooses Hindi or English in advance. In English mode, Hindi responses are detected and formally corrected, and the question is repeated. In Hindi mode, questions, reactions, and speech recognition operate in formal Hindi.
+
+## Future Scope
+
+- Additional languages through the same localisation layer.
+- Richer answer evaluation using a language model where an API key is available.
+- Company-specific interview patterns and coding rounds.
+- Exportable reports in PDF format directly from the browser.
+
+## Author
+
+Pururaj Chauhan — B.Tech Computer Science and Engineering (Data Science).
