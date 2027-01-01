@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
-import { MODES, LANGUAGES, parseResume, detectInterviewFocus, buildQuestions, scoreAnswer, followUpFor, greetingFor, reactionForLanguage, closingFor, localizeQuestion, detectHindi, HINDI_INSTRUCTION, analyzeAnswer, topMistakes, agentPrompt, liveAcknowledgement, nervousnessLevel } from "./engine.js";
-import { SESSION_KEY, serializeSession, parseSavedSession, isResumable, restoreResume, micErrorGuidance, micUnsupportedGuidance, micStatusLabel } from "./session.js";
+import { MODES, LANGUAGES, parseResume, detectInterviewFocus, buildQuestions, scoreAnswer, followUpFor, greetingFor, reactionForLanguage, localizeQuestion, detectHindi, HINDI_INSTRUCTION, analyzeAnswer, topMistakes, agentPrompt, liveAcknowledgement, nervousnessLevel } from "./engine.js";
+import { SESSION_KEY, serializeSession, readSavedSession, shouldPersistSession, restorePlan, reconstructReviewSession, writeSession, restoreResume, micErrorGuidance, micUnsupportedGuidance, micStatusLabel } from "./session.js";
 import { createTranscriptBuilder, beginRecognitionSession, setEchoPhrases, applyRecognitionEvent, finalizeTranscript, collapseRepeatedSentences, canInterviewerSpeak, decideAgentAction, TTS_ECHO_BUFFER_MS } from "./speech.js";
 import { createProctorState, registerViolation, recordGazeSample, classifyGaze, shouldFlagLongPauseAfterGaze, isDevtoolsShortcut } from "./proctoring.js";
+import { buildFinalResults, summarizeResults } from "./finish.js";
 
 const SAMPLE_RESUME = `Pururaj Chauhan
 B.Tech Computer Science and Engineering (Data Science), graduating 2028
@@ -119,11 +120,13 @@ export default function App() {
   const [finished, setFinished] = useState(false);
   const [proctorWarning, setProctorWarning] = useState("");
   const [terminatedReason, setTerminatedReason] = useState("");
+  const [confirmEnd, setConfirmEnd] = useState(false);
   // A saved session from before a refresh. While this prompt is pending we do
   // not overwrite the saved data with the fresh initial state.
-  const [pendingSaved, setPendingSaved] = useState(() => {
-    try { return parseSavedSession(localStorage.getItem(SESSION_KEY)); } catch { return null; }
-  });
+  const [pendingSaved, setPendingSaved] = useState(() => readSavedSession(localStorage));
+  const [saveState, setSaveState] = useState(() => pendingSaved
+    ? { status: "found", at: pendingSaved.savedAt || "" }
+    : { status: "idle", at: "" });
   const detected = detectInterviewFocus(resume || parseResume(resumeText || ""));
   const [agentStatus, setAgentStatus] = useState("");
   const videoRef = useRef(null); const previewRef = useRef(null); const streamRef = useRef(null); const recogRef = useRef(null);
@@ -151,6 +154,8 @@ export default function App() {
   const integrityRef = useRef(100);
   const longAnswerNotedRef = useRef(false);
   const lastBlurRef = useRef(0);
+  const endedRef = useRef(false); // interview finished; blocks late timers/callbacks
+  const lastSavedPayloadRef = useRef("");
 
   const logEvent = (type, detail) => {
     setEvents((e) => [...e, { time: new Date().toLocaleTimeString(), type, detail }]);
@@ -223,25 +228,57 @@ export default function App() {
   }
 
   // ---------- Session persistence (survives refresh) ----------
+  // Every change is written to localStorage under one key. While a saved
+  // session from before a refresh is waiting for the candidate to choose
+  // Resume or Start Over, nothing is written over it. Save success/failure
+  // is shown on screen, never silent.
   const persistSession = () => {
-    try { localStorage.setItem(SESSION_KEY, JSON.stringify(serializeSession(saveRef.current))); } catch { /* storage unavailable */ }
+    if (!shouldPersistSession(pendingSaved)) return;
+    const payload = serializeSession(saveRef.current);
+    const comparable = JSON.stringify({ ...payload, savedAt: "" });
+    if (comparable === lastSavedPayloadRef.current) return; // nothing changed
+    const result = writeSession(localStorage, payload);
+    if (result.ok) {
+      lastSavedPayloadRef.current = comparable;
+      setSaveState({ status: "saved", at: result.savedAt });
+    } else {
+      setSaveState({ status: "error", at: "" });
+    }
   };
   useEffect(() => {
-    if (pendingSaved) return; // never overwrite a saved session before the candidate decides
-    const t = setTimeout(persistSession, 400);
+    if (!shouldPersistSession(pendingSaved)) return;
+    const t = setTimeout(persistSession, 150);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screen, finished, candidate, resumeText, resume, difficulty, duration, count, mode, language,
       questions, qi, answer, transcript, results, events, integrity, hindiWarnings, reviewSession, terminatedReason, pendingSaved]);
   useEffect(() => {
     // Timer changes every second; save on an interval so the remaining time
-    // is never more than a few seconds stale after a refresh.
-    const iv = setInterval(() => { if (!pendingSaved) persistSession(); }, 3000);
-    const onUnload = () => { if (!pendingSaved) persistSession(); };
-    window.addEventListener("beforeunload", onUnload);
-    return () => { clearInterval(iv); window.removeEventListener("beforeunload", onUnload); };
+    // is never more than a few seconds stale after a refresh. pagehide and
+    // visibilitychange are the reliable mobile signals (beforeunload often
+    // does not fire when a mobile browser discards or refreshes a tab).
+    const iv = setInterval(persistSession, 3000);
+    const onHide = () => { if (document.visibilityState === "hidden") persistSession(); };
+    window.addEventListener("beforeunload", persistSession);
+    window.addEventListener("pagehide", persistSession);
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      clearInterval(iv);
+      window.removeEventListener("beforeunload", persistSession);
+      window.removeEventListener("pagehide", persistSession);
+      document.removeEventListener("visibilitychange", onHide);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingSaved]);
+
+  const savedIndicator = (
+    <p className={`savedIndicator ${saveState.status}`} role="status">
+      {saveState.status === "saved" && `Saved on this device${saveState.at ? ` · ${new Date(saveState.at).toLocaleTimeString()}` : ""} — refreshing will not lose your progress.`}
+      {saveState.status === "found" && "A saved session was found on this device. Please choose Resume or Start Over above — nothing has been overwritten."}
+      {saveState.status === "error" && "Your progress could not be saved on this device (browser storage is unavailable or full). Please keep this tab open and do not refresh."}
+      {saveState.status === "idle" && "Your progress is saved automatically on this device as you go."}
+    </p>
+  );
 
   function applySaved(s) {
     setCandidate(s.candidate); setResumeText(s.resumeText); setResume(restoreResume(s));
@@ -253,17 +290,18 @@ export default function App() {
     setSecondsLeft(s.secondsLeft);
     setEvents(s.events); setIntegrity(s.integrity); integrityRef.current = s.integrity;
     setHindiWarnings(s.hindiWarnings);
-    setReviewSession(s.reviewSession); setFinished(Boolean(s.completed));
-    setTerminatedReason(s.terminatedReason || ""); setProctorWarning("");
+    setReviewSession(reconstructReviewSession(s)); setFinished(Boolean(s.completed));
+    setTerminatedReason(s.terminatedReason || ""); setProctorWarning(""); setConfirmEnd(false); endedRef.current = Boolean(s.completed);
     proctorRef.current = createProctorState();
     setFormErrors({}); setNotice("");
   }
 
   async function resumeSavedInterview() {
     const s = pendingSaved; if (!s) return;
-    applySaved(s); setPendingSaved(null);
-    if (s.completed) { setScreen(s.screen === "review" && s.reviewSession ? "review" : "report"); return; }
-    if (s.screen === "interview" && s.questions.length) {
+    const plan = restorePlan(s);
+    applySaved(s); setPendingSaved(null); lastSavedPayloadRef.current = "";
+    if (plan.action === "report") { setScreen(plan.screen); return; }
+    if (plan.screen === "interview") {
       setScreen("interview");
       setNotice("Your previous session has been restored. The interview will continue from where you left off.");
       setTimeout(async () => {
@@ -281,20 +319,20 @@ export default function App() {
         }
       }, 350);
     } else {
-      setScreen(s.screen === "config" ? "config" : "details");
+      setScreen(plan.screen);
     }
   }
 
   function startOver() {
     try { localStorage.removeItem(SESSION_KEY); } catch { /* ignore */ }
-    setPendingSaved(null);
+    setPendingSaved(null); lastSavedPayloadRef.current = ""; setSaveState({ status: "idle", at: "" });
     streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null;
     micIntentRef.current = false; listeningRef.current = false;
     recogRef.current?.stop(); setListening(false);
     try { window.speechSynthesis?.cancel(); } catch { /* ignore */ }
     ttsSpeakingRef.current = false; builderRef.current = null;
     proctorRef.current = createProctorState(); integrityRef.current = 100;
-    setProctorWarning(""); setTerminatedReason("");
+    setProctorWarning(""); setTerminatedReason(""); setConfirmEnd(false); endedRef.current = false;
     setScreen("details"); setFinished(false);
     setCandidate({ fullName: "", email: "", phone: "", college: "", degree: "", graduationYear: "" });
     setResumeText(""); setResume(null); setQuestions([]); setQi(0); setAnswer("");
@@ -484,7 +522,7 @@ export default function App() {
     if (screen !== "interview") return;
     const tick = setInterval(() => {
       const st = stateRef.current;
-      if (phaseRef.current !== "answering" || ttsSpeakingRef.current) return;
+      if (phaseRef.current !== "answering" || ttsSpeakingRef.current || endedRef.current) return;
       const now = Date.now();
       const words = (st.answer || "").split(/\s+/).filter(Boolean).length;
       const budget = Math.max(45, (st.duration * 60) / Math.max(1, st.count));
@@ -535,6 +573,7 @@ export default function App() {
   }, [screen]);
 
   function askQuestion(index, qs) {
+    if (endedRef.current || phaseRef.current === "closing") return;
     const q = qs[index]; if (!q) return;
     stopListening();
     builderRef.current = null; setAnswer("");
@@ -553,7 +592,7 @@ export default function App() {
     const qs = buildQuestions({ resume: parsed, difficulty, count });
     setQuestions(qs); setQi(0); setResults([]); setTranscript([]); setEvents([]);
     setIntegrity(100); integrityRef.current = 100; proctorRef.current = createProctorState();
-    setProctorWarning(""); setTerminatedReason(""); builderRef.current = null;
+    setProctorWarning(""); setTerminatedReason(""); setConfirmEnd(false); endedRef.current = false; builderRef.current = null;
     setHindiWarnings(0); setAnswer("");
     setSecondsLeft(duration * 60); setFinished(false); setScreen("interview");
     setTimeout(async () => {
@@ -690,6 +729,7 @@ export default function App() {
   }
 
   function submitAnswer() {
+    if (endedRef.current || confirmEnd) return;
     const q = questions[qi]; if (!q) return;
     // Closing the microphone first is what allows the interviewer to speak.
     const text = collapseRepeatedSentences(stopListening() || answer.trim());
@@ -716,6 +756,7 @@ export default function App() {
     }
     const follow = followUpFor(text, q);
     setTimeout(() => {
+      if (endedRef.current || phaseRef.current === "closing") return;
       setTranscript((t) => [...t, { who: "Interviewer", text: reaction }]);
       speak(reaction, language, () => {
         if (follow && qi + 1 < questions.length && !q.topic.startsWith("Follow")) {
@@ -727,33 +768,76 @@ export default function App() {
     }, 900);
   }
 
-  function finishInterview(finalResults, opts = {}) {
-    if (phaseRef.current === "closing") return;
-    const res = finalResults || stateRef.current.results;
-    if (!res.length && !opts.terminated) return;
+  // Ask before ending. The microphone is closed first so the candidate's
+  // words so far are captured and the interviewer cannot talk over the
+  // dialog; cancelling simply returns to the interview.
+  function requestEndInterview() {
+    if (endedRef.current || phaseRef.current === "closing") return;
     stopListening();
-    setFinished(true);
-    const overall = res.length ? Math.round(res.reduce((a, r) => a + r.score, 0) / res.length) : 0;
-    const passed = !opts.terminated && overall >= 55 && integrityRef.current >= 60;
-    if (opts.terminated && opts.reason) setTerminatedReason(opts.reason);
-    phaseRef.current = "closing"; setAgentStatus(language === "Hindi" ? "साक्षात्कार समाप्त किया जा रहा है" : "Concluding the interview");
-    speak(opts.terminated
-      ? "This interview is being ended due to repeated integrity violations. Your report, including the recorded events, is ready on the next screen."
-      : closingFor(language, mode, passed), language, null, setAvatarState);
+    setConfirmEnd(true);
+  }
+
+  // End at any stage — including before any answer is submitted. Stops the
+  // microphone, recognition, interviewer speech and camera, scores the
+  // answers given so far (including the in-progress one), marks every
+  // remaining question as unanswered, and goes straight to the report.
+  function finishInterview(finalResults, opts = {}) {
+    if (endedRef.current || phaseRef.current === "closing") return;
+    endedRef.current = true;
+    phaseRef.current = "closing";
+    setConfirmEnd(false);
+
+    const currentAnswer = stopListening();
+    builderRef.current = null;
+    speakTokenRef.current += 1; // invalidate any pending speech callback
+    ttsSpeakingRef.current = false;
+    try { window.speechSynthesis?.cancel(); } catch { /* ignore */ }
     streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    setCameraOn(false);
     document.exitFullscreen?.().catch(() => {});
+
+    const res = buildFinalResults({
+      questions: stateRef.current.questions,
+      results: finalResults || stateRef.current.results,
+      currentIndex: stateRef.current.qi,
+      currentAnswer: finalResults ? "" : currentAnswer,
+      language,
+      responseSeconds: (Date.now() - questionStartRef.current) / 1000,
+      hindiUsed: hindiThisQuestionRef.current,
+    });
+    const { overall, passed } = summarizeResults(res, integrityRef.current, Boolean(opts.terminated));
+    const reason = opts.terminated ? (opts.reason || terminatedReason) : "";
+    if (reason) setTerminatedReason(reason);
+    setResults(res);
+    setAnswer("");
+    setFinished(true);
+    setAvatarState("idle");
+    setAgentStatus(language === "Hindi" ? "साक्षात्कार समाप्त हो गया है" : "The interview has ended");
+
     const entry = { date: new Date().toLocaleString(), focus: detected.focus, language, mode, overall, passed,
-      integrity: integrityRef.current, candidate,
-      results: res.map((r) => ({ ...r, answer: collapseRepeatedSentences(r.answer || "") })),
-      events: stateRef.current.events, hindiWarnings: stateRef.current.hindiWarnings,
-      terminatedReason: opts.terminated ? (opts.reason || terminatedReason) : "" };
+      integrity: integrityRef.current, candidate, endedEarly: Boolean(opts.endedEarly),
+      results: res, events: stateRef.current.events, hindiWarnings: stateRef.current.hindiWarnings,
+      terminatedReason: reason };
     const hist = [entry, ...history].slice(0, 20); setHistory(hist);
-    localStorage.setItem("interviewai-history", JSON.stringify(hist));
+    try { localStorage.setItem("interviewai-history", JSON.stringify(hist)); } catch { /* ignore */ }
+    // Persist the completed session immediately, so a refresh shows the
+    // saved report instead of trapping the candidate back in the interview.
+    const payload = serializeSession({
+      ...saveRef.current, screen: "report", completed: true, results: res,
+      answer: "", reviewSession: null, terminatedReason: reason,
+    });
+    const written = writeSession(localStorage, payload);
+    if (written.ok) {
+      lastSavedPayloadRef.current = JSON.stringify({ ...payload, savedAt: "" });
+      setSaveState({ status: "saved", at: written.savedAt });
+    } else {
+      setSaveState({ status: "error", at: "" });
+    }
     setScreen("report");
   }
 
-  const overall = results.length ? Math.round(results.reduce((a, r) => a + r.score, 0) / results.length) : 0;
-  const passed = overall >= 55 && integrity >= 60;
+  const { overall, passed } = summarizeResults(results, integrity, Boolean(terminatedReason));
   const strengths = results.filter((r) => r.score >= 70).map((r) => r.topic);
   const weaknesses = results.filter((r) => r.score < 50).map((r) => r.topic);
 
@@ -798,18 +882,6 @@ export default function App() {
 
   if (screen === "details") return (
     <main className="page">
-      <header className="hero">
-        <div className="brand">InterviewAI</div>
-        <h1>Live <span className="gradText">AI Interview</span> Practice</h1>
-        <p>A formal interview conducted by an AI interviewer, based on your resume, with voice interaction, camera proctoring, and a detailed performance report.</p>
-        <div className="features">
-          {FEATURES.map((f) => (
-            <div className="feature" key={f.title}>
-              <div className="icon">{f.icon}</div><h3>{f.title}</h3><p>{f.text}</p>
-            </div>
-          ))}
-        </div>
-      </header>
       {pendingSaved && (
         <section className="card resumeBanner" role="alert">
           <h2>{pendingSaved.completed ? "Previous Interview Report Available" : "Resume Your Interview"}</h2>
@@ -826,6 +898,20 @@ export default function App() {
           </div>
         </section>
       )}
+      {savedIndicator}
+      <header className="hero">
+        <div className="brand">InterviewAI</div>
+        <h1>Live <span className="gradText">AI Interview</span> Practice</h1>
+        <p>A formal interview conducted by an AI interviewer, based on your resume, with voice interaction, camera proctoring, and a detailed performance report.</p>
+        <div className="features">
+          {FEATURES.map((f) => (
+            <div className="feature" key={f.title}>
+              <div className="icon">{f.icon}</div><h3>{f.title}</h3><p>{f.text}</p>
+            </div>
+          ))}
+        </div>
+      </header>
+      <fieldset className="plainFieldset" disabled={Boolean(pendingSaved)}>
       <section className="card">
         <h2><span className="step">1</span>Candidate Details</h2>
         <p className="formIntro">Please provide your formal details before the interview. Your name will be used by the interviewer and shown on your report.</p>
@@ -869,6 +955,7 @@ export default function App() {
         {notice && <p className="notice">{notice}</p>}
         <button className="primary beginBtn" onClick={proceedToConfig}>Continue to Interview Configuration</button>
       </section>
+      </fieldset>
       {history.length > 0 && <section className="card"><h2>Previous Interviews</h2>
         <div className="tableWrap"><table><thead><tr><th>Date</th><th>Candidate</th><th>Focus</th><th>Language</th><th>Score</th><th>Result</th><th>Review</th></tr></thead>
         <tbody>{history.map((h, i) => <tr key={i}><td>{h.date}</td><td>{h.candidate?.fullName || "-"}</td><td>{h.focus || h.role || "-"}</td><td>{h.language}</td><td>{h.overall}/100</td>
@@ -932,12 +1019,14 @@ export default function App() {
           <li>Please note the honest limit of browser proctoring: it cannot see a second phone or another device in the room. It detects behaviour patterns that suggest one, such as repeatedly looking down or away, and records them for review.</li>
           <li>The interview will be conducted in {language}. {language === "English" ? "Responses in Hindi will be corrected and recorded." : "Please respond in Hindi."}</li>
           <li>You may answer by voice or by typing. A formal performance report and a detailed interview review will be generated at the conclusion.</li>
+          <li>You may end the interview at any time using the End Interview button, which remains visible at the top of the interview room. Answers given so far will be scored, and unanswered questions will be marked as no answer.</li>
         </ul>
         {notice && <p className="notice">{notice}</p>}
         <div className="actions">
           <button className="ghost" onClick={() => setScreen("details")}>Back to Candidate Details</button>
         </div>
         <button className="primary beginBtn" onClick={startInterview}>Begin Interview</button>
+        {savedIndicator}
       </section>
       <footer>InterviewAI — a student portfolio project by Pururaj Chauhan. All processing takes place in your browser.</footer>
     </main>
@@ -946,12 +1035,14 @@ export default function App() {
   if (screen === "interview") return (
     <main className="room" onContextMenu={(e) => { e.preventDefault(); logViolation("contextMenu"); }}>
       <div className="roomBar">
-        <span className="brandMini">InterviewAI</span><span>{detected.focus} · {language} · {mode} mode</span>
-        <span>Question {Math.min(qi + 1, questions.length)} of {questions.length}</span>
+        <span className="brandMini">InterviewAI</span><span className="roomMeta">{detected.focus} · {language} · {mode} mode</span>
+        <span className="roomQuestion">Question {Math.min(qi + 1, questions.length)} of {questions.length}</span>
         <span className={secondsLeft < 120 ? "timer low" : "timer"}>{String(Math.floor(secondsLeft / 60)).padStart(2,"0")}:{String(secondsLeft % 60).padStart(2,"0")}</span>
+        <button type="button" className="endInterviewBtn" onClick={requestEndInterview}>End Interview</button>
       </div>
       <div className="progressWrap"><div className="progressBar" style={{ width: `${questions.length ? (Math.min(qi + 1, questions.length) / questions.length) * 100 : 0}%` }}/></div>
       <div className="progressLabel"><span>Interview progress</span><span>{questions.length ? Math.round((Math.min(qi + 1, questions.length) / questions.length) * 100) : 0}%</span></div>
+      {savedIndicator}
       {proctorWarning && <div className="proctorWarning" role="alert">{proctorWarning}</div>}
       <div className="split">
         <section className="panel interviewer"><Avatar state={avatarState} mode={mode}/>
@@ -993,7 +1084,7 @@ export default function App() {
         <div className="actions">
           <button onClick={toggleListening} className={listening ? "danger" : ""}>{listening ? "Stop Recording" : "Answer by Voice"}</button>
           <button className="primary" onClick={submitAnswer}>Submit Answer</button>
-          <button className="ghost" onClick={() => finishInterview()}>End Interview</button>
+          <button type="button" className="endInterviewBtn" onClick={requestEndInterview}>End Interview</button>
         </div>
         {notice && <p className="notice">{notice}</p>}
       </section>
@@ -1003,6 +1094,21 @@ export default function App() {
       <section className="events"><h3>Integrity Events</h3>
         {events.length ? events.map((e, i) => <p key={i}>{e.time} — {e.type}: {e.detail}</p>) : <p className="none">No integrity events recorded.</p>}
       </section>
+      {confirmEnd && (
+        <div className="dialogOverlay" role="presentation" onClick={() => setConfirmEnd(false)}>
+          <div className="dialogCard" role="dialog" aria-modal="true" aria-labelledby="endInterviewTitle"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => { if (e.key === "Escape") setConfirmEnd(false); }}>
+            <h2 id="endInterviewTitle">End Interview</h2>
+            <p>Are you sure you want to end the interview? Your answers so far will be scored.</p>
+            <p className="dialogNote">Questions you have not answered will be marked as no answer. Your report and interview review will be shown next.</p>
+            <div className="actions dialogActions">
+              <button type="button" className="ghost" autoFocus onClick={() => setConfirmEnd(false)}>Cancel</button>
+              <button type="button" className="danger" onClick={() => finishInterview(null, { endedEarly: true })}>End Interview</button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 
@@ -1086,6 +1192,7 @@ export default function App() {
         <button className="primary" onClick={startOver}>Practise Again</button>
         <button onClick={() => setScreen(results.length ? "report" : "details")}>Back</button>
       </div>
+      {savedIndicator}
       <footer>Review generated by an automated practice system. Mistake detection is indicative and based on answer structure, keywords and recorded conduct events.</footer>
     </main>
     );
@@ -1153,6 +1260,7 @@ export default function App() {
         <button onClick={downloadReport}>Download Report</button>
         <button onClick={startOver}>New Interview</button>
       </div>
+      {savedIndicator}
       <footer>Scores are generated by an automated practice system and are indicative only.</footer>
     </main>
   );
