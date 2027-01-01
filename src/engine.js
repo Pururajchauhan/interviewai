@@ -235,3 +235,101 @@ export function closingFor(language, mode, passed) {
   if (language === "Hindi") return "यहीं हमारा साक्षात्कार समाप्त होता है। आपके समय और उत्तरों के लिए धन्यवाद। आपकी विस्तृत प्रदर्शन रिपोर्ट अगली स्क्रीन पर तैयार है।";
   return closingLine(mode, passed);
 }
+
+// ---------- Interview Review: mistake analysis ----------
+const EXAMPLE_MARKERS = ["for example", "for instance", "in my project", "in my experience", "when i", "we built", "i built", "i used", "the result", "as a result", "outcome"];
+const STRUCTURE_MARKERS = ["first", "second", "finally", "because", "therefore", "as a result", "in summary"];
+
+export function analyzeAnswer(result, language) {
+  const mistakes = [];
+  const answer = (result.answer || "").trim();
+  const lower = answer.toLowerCase();
+  const words = result.words ?? answer.split(/\s+/).filter(Boolean).length;
+  const keywords = result.keywords || [];
+  const missing = keywords.filter((k) => !lower.includes(String(k).toLowerCase()));
+  if (!answer || words < 3) mistakes.push({ type: "No answer given", detail: "The question was left unanswered. Even a partial structured attempt scores better than silence." });
+  else if (words < 25) mistakes.push({ type: "Answer too short", detail: `Only ${words} words. A complete answer usually needs 60-120 words: approach, example and result.` });
+  else if (words < 45) mistakes.push({ type: "Answer lacked depth", detail: `${words} words covered the surface. Add steps, reasoning and a measurable result.` });
+  if (answer && keywords.length && missing.length >= Math.ceil(keywords.length / 2))
+    mistakes.push({ type: "Missing key concepts", detail: `The answer did not mention: ${missing.slice(0, 5).join(", ")}.` });
+  if (answer && !EXAMPLE_MARKERS.some((m) => lower.includes(m)))
+    mistakes.push({ type: "No concrete example", detail: "No specific project, situation or example was given. Interviewers look for evidence, not only definitions." });
+  if (answer && words >= 25 && !STRUCTURE_MARKERS.some((m) => lower.includes(m)))
+    mistakes.push({ type: "Weak answer structure", detail: "The answer was not organised. Use a clear order: situation, action, result." });
+  if ((result.fillers || 0) >= 3)
+    mistakes.push({ type: "Excessive filler words", detail: `${result.fillers} filler words (such as "um", "like", "basically") were detected. Pause briefly instead of filling silence.` });
+  if (result.hindiUsed)
+    mistakes.push({ type: "Hindi used in an English interview", detail: "The candidate first responded in Hindi and was formally instructed to respond in English." });
+  if (result.responseSeconds && result.responseSeconds > 90)
+    mistakes.push({ type: "Long delay before answering", detail: `The answer took about ${Math.round(result.responseSeconds)} seconds to submit. Aim to begin within 20-30 seconds; ask for a moment if needed.` });
+  const strong = [];
+  if (keywords.length) strong.push(`Cover the key concepts: ${keywords.slice(0, 6).join(", ")}.`);
+  strong.push("State your approach step by step, in a logical order.");
+  strong.push("Support the answer with one concrete example from your project or experience.");
+  strong.push("Close with the result or what you learned.");
+  const tips = mistakes.length
+    ? mistakes.map((m) => ({
+        "No answer given": "Practise a 30-second starter line for common questions so you can always begin.",
+        "Answer too short": "Use the STAR pattern: Situation, Task, Action, Result — one or two sentences each.",
+        "Answer lacked depth": "Add numbers where possible: dataset size, accuracy, time saved, users served.",
+        "Missing key concepts": "Before answering, silently list 3 key terms the question expects, then include them naturally.",
+        "No concrete example": "Keep two project stories ready and adapt them to different questions.",
+        "Weak answer structure": "Begin with a one-line summary, then explain, then conclude with the outcome.",
+        "Excessive filler words": "Record yourself for two minutes daily and count fillers; replace them with short pauses.",
+        "Hindi used in an English interview": "Practise thinking in English for technical terms; prepare English opening lines in advance.",
+        "Long delay before answering": "It is acceptable to say: \"Please allow me a moment to organise my thoughts.\" Then answer.",
+      }[m.type] || "Practise this question aloud once and record your improved answer."))
+    : ["This answer was strong. Maintain this structure and level of detail."];
+  return { mistakes, missingKeywords: missing, strongAnswer: strong, tips };
+}
+
+export function topMistakes(results, events, language) {
+  const counts = {};
+  results.forEach((r) => analyzeAnswer(r, language).mistakes.forEach((m) => { counts[m.type] = (counts[m.type] || 0) + 1; }));
+  (events || []).forEach((e) => { counts[e.type] = (counts[e.type] || 0) + 1; });
+  return Object.entries(counts).map(([type, count]) => ({ type, count })).sort((a, b) => b.count - a.count).slice(0, 5);
+}
+
+// ---------- Conversational agent behaviour ----------
+export const AGENT_PROMPTS = {
+  English: {
+    takeTime: "Please take your time. There is no hurry.",
+    repeatOffer: "Would you like me to repeat the question?",
+    stillThere: "I am here whenever you are ready. Please begin when you feel comfortable.",
+    continuePrompt: "I see. Please continue whenever you are ready, or submit your answer if you have finished.",
+    tooLong: "Thank you for the detailed explanation. In the interest of time, let us move to the next question.",
+    timeCheck: "We should keep an eye on the time for this question. Please conclude your answer shortly.",
+    supportive: "You are doing well. Please relax and answer in your own words; there is no need to rush.",
+  },
+  Hindi: {
+    takeTime: "कृपया अपना समय लीजिए। कोई शीघ्रता नहीं है।",
+    repeatOffer: "क्या आप चाहेंगे कि मैं प्रश्न दोहराऊँ?",
+    stillThere: "जब आप तैयार हों, कृपया प्रारंभ कीजिए। मैं यहीं हूँ।",
+    continuePrompt: "समझ गया। जब आप तैयार हों तो कृपया जारी रखिए, या उत्तर पूर्ण हो गया हो तो जमा कर दीजिए।",
+    tooLong: "विस्तृत विवरण के लिए धन्यवाद। समय को ध्यान में रखते हुए, आइए अगले प्रश्न की ओर बढ़ें।",
+    timeCheck: "इस प्रश्न के लिए समय का ध्यान रखना चाहिए। कृपया अपना उत्तर शीघ्र समाप्त कीजिए।",
+    supportive: "आप अच्छा कर रहे हैं। कृपया सहज रहें और अपने शब्दों में उत्तर दें; शीघ्रता की कोई आवश्यकता नहीं है।",
+  },
+};
+export function agentPrompt(language, key) {
+  return (AGENT_PROMPTS[language] || AGENT_PROMPTS.English)[key];
+}
+// Real-time acknowledgement based on the answer as it develops.
+export function liveAcknowledgement(answer, language) {
+  const words = (answer || "").split(/\s+/).filter(Boolean).length;
+  const lower = (answer || "").toLowerCase();
+  const hi = language === "Hindi";
+  if (words === 0) return hi ? "उत्तर की प्रतीक्षा है" : "Waiting for your answer";
+  if (words < 15) return hi ? "जी, जारी रखिए" : "Yes, please continue";
+  if (lower.includes("for example") || lower.includes("in my project")) return hi ? "रोचक, जारी रखिए" : "Interesting — please continue";
+  if (words < 60) return hi ? "समझ गया" : "I see";
+  if (words < 130) return hi ? "समझ गया, जारी रखिए" : "Understood — please continue";
+  return hi ? "विस्तृत उत्तर, धन्यवाद" : "A detailed answer, thank you";
+}
+// Nervousness signal from completed answers: repeated very short answers or heavy fillers.
+export function nervousnessLevel(results) {
+  if (!results.length) return 0;
+  const short = results.filter((r) => (r.words || 0) < 25).length;
+  const fillers = results.reduce((a, r) => a + (r.fillers || 0), 0);
+  return short * 2 + Math.floor(fillers / 4);
+}
