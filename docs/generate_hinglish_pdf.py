@@ -146,7 +146,8 @@ bullets([
     "<b>Resume se sawaal</b> — tumhare projects aur skills par sawaal bante hain, ratte-rataye sawaal nahi.",
     "<b>AI agent interviewer</b> — sirf sawaal nahi puchta, react karta hai, wait karta hai, follow-up puchta hai.",
     "<b>Hindi ya English</b> — interview ki bhasha tum pehle choose karte ho.",
-    "<b>Camera nigrani</b> — chehra, aankhon ki disha, tab badalna — sab capture hota hai.",
+    "<b>Camera nigrani</b> — chehra, baar-baar neeche/side dekhna, tab badalna, paste karna — sab capture hota hai, warning ke saath.",
+    "<b>Mic khula to robot bilkul chup</b> — jawab dete samay interviewer kabhi beech me nahi bolta. Guidance sirf screen par text me dikhti hai.",
     "<b>PASS/FAIL report + Interview Review</b> — result ke saath saari galtiyan bhi dikhti hain.",
 ])
 
@@ -169,7 +170,9 @@ numbered([
     "<b>Candidate Details (formal form)</b> — poora naam, email, phone number, college, course/degree, graduation year, aur resume upload. Sab validate hota hai — galat email ya aadha naam chalega nahi. <b>Yahan koi Target Role nahi puchna padta</b> — wo field hata diya gaya hai.",
     "<b>Resume padhna</b> — system browser ke andar hi resume se naam, skills aur projects nikaal leta hai.",
     "<b>Interview Configuration (setting)</b> — yahan tum choose karte ho: interview ki bhasha (Hindi ya English), difficulty, samay (5/15/30/60 minute), sawaalon ki sankhya, aur interviewer ka mode (Friendly, Professional, ya Strict). <b>Role yahan bhi choose nahi karna</b> — system resume dekh kar khud detect kar leta hai ki interview ka focus kya hoga, aur screen par formal tareeke se dikha bhi deta hai.",
+    "<b>Camera aur Microphone Check</b> — interview se pehle setting wali screen par camera preview aur mic test hota hai. Permission pehle hi mil jati hai, taaki beech interview me popup na aaye. Android par chat bubble permission rok de to screen par formal guidance milti hai ki bubble band karke ya Site settings se Allow karo.",
     "<b>Interview Room</b> — split screen: ek taraf AI interviewer robot, dusri taraf tumhara camera. Interviewer awaaz me sawaal puchta hai, tum awaaz se ya type karke jawab dete ho. Upar timer, sawaal progress aur integrity score chalta rehta hai.",
+    "<b>Refresh ho jaye to data nahi udta</b> — poora session browser me save hota rehta hai. Page refresh ya band ho jaye to wapas kholne par <b>Resume Your Interview</b> aata hai aur interview wahi se aage badhta hai jahan chhoda tha.",
     "<b>Report</b> — overall score, PASS/FAIL ka faisla, taakat aur kamzori, har sawaal ka feedback, integrity report. Report download bhi hoti hai.",
     "<b>Interview Review</b> — apni saari galtiyan ek-ek karke dekho, sudhar ki salah ke saath.",
     "<b>History</b> — purane interviews browser me save rehte hain, kabhi bhi khol kar review dekh sakte ho.",
@@ -202,22 +205,30 @@ P("Ye project ki sabse khaas baat hai. Robot sirf sawaal puchne wali machine nah
   "karta hai. Andar ek <b>state machine</b> chalti hai: sawaal puchna → jawab sunna → "
   "sochna → agla sawaal ya follow-up.")
 table(["Haalat", "Interviewer kya karta hai"], [
-    ["Tum chup ho (7 second)", "Avatar 'sabr se wait' wali haalat me chala jata hai — ghoorta nahi, shaant rehta hai."],
-    ["Chuppi lambi ho (14 second)", "Naram tareeke se bolta hai: <i>\"Please take your time. There is no hurry.\"</i>"],
-    ["Aur der ho (30 second)", "Puchta hai: <i>\"Would you like me to repeat the question?\"</i>"],
-    ["Bahut der ho (55 second)", "Hausla deta hai ki ghabrao mat, apne shabdon me jawab do."],
-    ["Jawab ke beech me ruke", "Samajh jata hai ki tum soch rahe ho. Bolta hai: <i>\"I see. Please continue whenever you are ready...\"</i>"],
-    ["Jawab chal raha hai", "Beech-beech me react karta hai — <i>\"I see\"</i>, <i>\"Understood\"</i>, <i>\"Interesting — please continue\"</i> — aur sir hilata hai."],
-    ["Jawab bahut lamba ho jaye", "Shishtata se rokta hai: <i>\"Thank you for the detailed explanation. In the interest of time, let us move to the next question.\"</i>"],
+    ["Mic khula hai, tum jawab de rahe ho", "<b>Robot bilkul chup rehta hai.</b> Koi prompt nahi, koi awaaz nahi. Guidance sirf screen par text me dikhti hai. Robot sirf tab bolta hai jab mic band ho — sawaal puchne, jawab submit hone ke baad react karne, aur ant me vidaai ke samay."],
+    ["Tum bol rahe ho ya type kar rahe ho", "Robot kuch nahi bolta. Tumhari awaaz/typing se chuppi ka timer reset ho jata hai."],
+    ["Tum chup ho (10 second)", "Avatar 'sabr se wait' wali haalat me chala jata hai — sirf screen par dikhta hai, bolta kuch nahi."],
+    ["Chuppi lambi ho (20 second)", "Mic band ho to naram tareeke se bolta hai: <i>\"Please take your time. There is no hurry.\"</i> Mic khula ho to yahi baat sirf text me dikhti hai."],
+    ["Aur der ho (40 second)", "Mic band ho to puchta hai: <i>\"Would you like me to repeat the question?\"</i> Mic khula ho to sirf text."],
+    ["Jawab ke beech me ruke", "Aam pause par bilkul nahi tokta. Sirf 25 second ki poori chuppi ke baad check karta hai — mic band ho to awaaz se, mic khula ho to sirf text me."],
+    ["Jawab chal raha hai", "Reaction sirf screen par text me dikhta hai — <i>\"I see\"</i>, <i>\"Understood\"</i> — awaaz se kabhi beech me nahi bolta."],
+    ["Jawab bahut lamba ho jaye", "Sirf screen par note aata hai ki jawab samapt karo. Upar se bol kar kabhi nahi rokta."],
     ["Tum ghabraye lage", "Baar-baar bahut chhote jawab ya zyada filler words (um, uh, like) dekh kar tone naram kar leta hai aur hausla deta hai."],
     ["Jawab chhota diya", "Follow-up puchta hai — concrete example maangta hai."],
     ["Koi tool/project bola", "Usi par gehra sawaal puchta hai — jaise asal interviewer karta hai."],
 ], [52 * mm, 118 * mm])
 P("<b>Samay ka hisaab:</b> kul samay ko sawaalon ki sankhya se baant kar har sawaal ka "
-  "budget banta hai. Jawab budget se bahut lamba jaye to pehle time ki yaad dilata hai, "
-  "phir shishtata se agle sawaal par le jata hai. Avatar ke expression har haalat se "
-  "milte hain — bolna, dhyaan se sunna, sabr se wait karna, sochna. Bolte samay uske "
-  "chaaron or chamakta ring bhi dikhta hai.")
+  "suggested time screen par dikhta hai. Jawab bahut lamba jaye to sirf screen par note "
+  "aata hai — robot upar se bol kar kabhi nahi rokta. Avatar ke expression har haalat se "
+  "milte hain — bolna, dhyaan se sunna, sabr se wait karna, sochna.")
+P("<b>Jawab repeat kyun nahi hota, aur robot ki awaaz jawab me kyun nahi aati:</b> "
+  "browser speech recognition ke purane final results baar-baar bhejta hai, isiliye ek "
+  "khaas transcript builder har result ko sirf ek baar jodta hai, interim text ko "
+  "badalta hai (jodta nahi), restart par replay hue results ko ignore karta hai, aur "
+  "ek jaise lagatar hisse hata deta hai. Scoring se pehle repeat hue jumle bhi saaf ho "
+  "jate hain. Echo rokne ke liye mic sirf jawab ke samay khulta hai, robot ke bolte "
+  "samay aur uske lagbhag 600 millisecond baad tak recognition ignore hota hai, aur "
+  "robot ki boli hui baat se milta-julta hissa jawab se hata diya jata hai.")
 callout("Interview me ye line bolna: <i>\"The interviewer is not a question-asking machine; "
         "it runs a conversational state machine that is aware of silence, pauses, answer "
         "quality, nervousness and the time budget, and reacts like a real interviewer.\"</i>")
@@ -238,15 +249,21 @@ P("Interview ke dauraan camera aur browser par nazar rehti hai, jaise online exa
 bullets([
     "<b>Chehra hai ya nahi</b> — camera ke saamne se hat gaye to warning aur event log me note.",
     "<b>Ek se zyada chehre</b> — peeche koi aur aa gaya to pakda jayega.",
-    "<b>Aankhon ki disha (gaze)</b> — baar-baar idhar-udhar dekhna, jaise kisi se ishara le rahe ho, to note hota hai. Ye andaza (approximation) hai, pakki pehchan nahi — ye baat website aur README me saaf likhi hai.",
-    "<b>Tab badalna</b> — dusri tab kholi to turant note.",
+    "<b>Baar-baar neeche ya side dekhna</b> — ek baar dekhna maaf hai, lekin baar-baar neeche (jaise phone dekhna) ya side dekhna pattern ban jaye to formal warning, integrity kam, aur samay ke saath event log. Kam samay me baar-baar idhar-udhar dekhna <b>possible second device</b> pattern ke roop me flag hota hai.",
+    "<b>Idhar-udhar dekhne ke baad lambi chuppi</b> — dekh kar bahut der tak chup rehna bhi note hota hai, jaise kahin se padh rahe ho.",
+    "<b>Tab badalna aur window focus khona</b> — dusri tab ya dusra app khola to note.",
     "<b>Fullscreen se bahar aana</b> — ye bhi note hota hai.",
+    "<b>Answer box me paste karna</b> — paste aur drag-drop band hai; koshish ki to warning aur event log. Jawab bol kar ya type karke hi dena hoga.",
+    "<b>Right-click aur developer-tools shortcut</b> — F12, Ctrl+Shift+I jaise shortcut band aur log hote hain.",
+    "<b>Warning badhti hai</b> — pehli galti par screen par formal warning, baar-baar galti par integrity zyada kat-ti hai, aur gambhir galtiyan baar-baar hui (dusra banda, baar-baar tab badalna, paste, devtools) to <b>interview beech me band</b> ho jata hai, formal message ke saath. Report me ye saaf likha aata hai.",
     "<b>Live integrity score</b> — 100 se shuru hota hai, har galat harkat par ghatta hai. Screen par rang badalta dikhta hai — hara sahi, peela savdhani, laal khatra.",
     "Har event <b>samay ke saath</b> log hota hai, taaki review me dikhe ki kis minute par kya hua tha.",
 ])
-P("Sach baat: chehra pehchanne wala FaceDetector API har browser me nahi hota. Jahan nahi "
-  "hota, wahan tab aur fullscreen wali nigrani phir bhi chalti hai, aur website ye baat "
-  "saaf bata deti hai. Jhootha daava kahin nahi hai.")
+P("Sach baat: <b>browser dusra phone ya dusra device seedha dekh hi nahi sakta.</b> Wo sirf "
+  "harkaton ka pattern pakadta hai — baar-baar neeche dekhna, chehra gayab hona, tab "
+  "badalna, paste karna — aur review ke liye note kar deta hai. Chehra pehchanne wala "
+  "FaceDetector API har browser me nahi hota; jahan nahi hota, wahan baaki nigrani phir "
+  "bhi chalti hai aur website ye baat saaf bata deti hai. Jhootha daava kahin nahi hai.")
 
 # ---------- 7. Scoring ----------
 H1("7. Scoring Aur PASS / FAIL Ka Faisla")
@@ -301,6 +318,10 @@ H1("10. Folder Structure — Har File Ka Kaam")
 table(["File / Folder", "Kaam"], [
     ["src/App.jsx", "Poori website ka interface — landing, details form, setting, interview room, report, review, avatar."],
     ["src/engine.js", "Project ka dimaag — resume parsing, focus detection, sawaal banana, scoring, Hindi detection, agent ke prompts, review generation."],
+    ["src/speech.js", "Jawab ka transcript sahi rakhna — repeat hatana, robot ki awaaz (echo) rokna, aur mic khula ho to robot chup rahe wala timing rule."],
+    ["src/proctoring.js", "Cheating detection ke niyam — warning, integrity katna, gaze pattern, interview band karne ki shartein."],
+    ["src/session.js", "Refresh par session bachana aur mic permission ki guidance."],
+    ["tests/", "Automated tests — transcript, timing, proctoring aur session recovery ke."],
     ["src/styles.css", "Colours aur design — gehara navy theme, teal accent, glass panel, animations."],
     ["src/main.jsx", "Website ko shuru karne wali file."],
     ["index.html", "Page ka khaaka — title, meta jaankari."],
@@ -313,7 +334,7 @@ table(["File / Folder", "Kaam"], [
 H1("11. Limitations — Sach-Sach")
 bullets([
     "<b>Awaaz pehchanna Chrome/Edge me sabse sahi</b> chalta hai. Dusre browser me dikkat ho to type karke jawab dene ka option hamesha hai.",
-    "<b>Chehra aur gaze detection andaza hai</b>, pakki pehchan nahi. FaceDetector har browser me nahi hota — jahan nahi, wahan tab/fullscreen nigrani chalti hai aur website ye bata deti hai.",
+    "<b>Browser dusra phone seedha dekh nahi sakta</b> — sirf harkaton ka pattern pakadta hai. Chehra aur gaze detection andaza hai, pakki pehchan nahi. FaceDetector har browser me nahi hota — jahan nahi, wahan baaki nigrani chalti hai aur website ye bata deti hai.",
     "<b>Scoring heuristic hai</b> — gehrai, keywords, structure, clarity par based. Ye practice ka saadhan hai, asal interviewer ke faisle ki jagah nahi.",
     "<b>Hindi detection</b> script aur aam shabdon par based hai — saaf Hindi pakad leta hai, lekin har mile-jule jumle ko perfect classify karne ka daava nahi hai.",
     "<b>Sawaal question bank + resume se bante hain</b> — koi bada LLM andar nahi hai, isliye kabhi-kabhi sawaal aam lag sakta hai. Yahi wajah hai ki ye free chalta hai.",
@@ -343,12 +364,14 @@ qa = [
      "System resume ke signals ko tolta hai — Python/SQL/Power BI matlab Data Analyst, ML/BERT matlab Data Science, React/Node matlab Web Development. Setting screen par detect hua focus aur uski wajah dono dikhte hain."),
     ("Interviewer asal jaisa react kaise karta hai?",
      "Har jawab turant score hota hai. Reaction score, jawab ki lambai aur mode par nirbhar hai. Chhota jawab diya to example maangta hai, tool bola to usi par follow-up puchta hai."),
-    ("Chuppi aur pause ko kaise samajhta hai?",
-     "State machine samay napti hai — 7 second par sabr wali haalat, 14 par 'take your time', 30 par sawaal dohrane ki peshkash. Jawab ke beech ruke to 'please continue' bolta hai."),
+    ("Chuppi aur pause ko kaise samajhta hai? Mic khula ho to robot bolta hai kya?",
+     "Bilkul nahi — mic khula ho to robot poori tarah chup rehta hai, guidance sirf screen par text me dikhti hai. Robot sirf mic band hone par bolta hai: sawaal, submit ke baad reaction, aur vidaai. Chuppi 20 second ki ho aur mic band ho to 'take your time', 40 second par sawaal dohrane ki peshkash. Tum bolte ya type karte raho to timer reset ho jata hai, robot kabhi beech me nahi bolta."),
+    ("Jawab repeat kyun nahi hota? Robot ki awaaz jawab me aa sakti hai kya?",
+     "Transcript builder har final result sirf ek baar jodta hai, interim ko badalta hai, restart par replay ignore karta hai. Echo rokne ke liye robot ke bolte samay aur 600 millisecond baad tak recognition ignore hota hai, aur robot ki baat se milta hissa hata diya jata hai."),
     ("Hindi pakadna kaise kaam karta hai?",
      "Devanagari script aur aam Hindi/Hinglish shabdon ki list se. English interview me Hindi mili to formal tok, sawaal dobara, aur report me note."),
-    ("Cheating kaise pakadta hai?",
-     "Chehra gayab, ek se zyada chehre, gaze idhar-udhar, tab badalna, fullscreen chhodna — har event integrity score ghatata hai aur samay ke saath log hota hai."),
+    ("Cheating kaise pakadta hai? Dusra phone use kare to?",
+     "Browser dusra phone seedha dekh nahi sakta, lekin pattern pakadta hai: baar-baar neeche/side dekhna, dekhne ke baad lambi chuppi, chehra gayab, ek se zyada chehre, tab/window badalna, fullscreen chhodna, answer me paste, right-click aur devtools shortcut. Pehli galti par warning, baar-baar par integrity zyada kat-ti hai, gambhir galtiyan dohrane par interview band ho jata hai. Sab samay ke saath report/review me dikhta hai."),
     ("Scoring kaise hoti hai? PASS kaise decide hota hai?",
      "Har jawab gehrai, relevance, structure aur clarity par score hota hai. Overall average 55+ aur integrity 60+ ho to PASS. Dono shartein zaroori hain."),
     ("Kya ye asal interviewer ki jagah le sakta hai?",
@@ -370,7 +393,7 @@ P("\"InterviewAI ek live AI interview practice platform hai jo maine banaya hai.
   "interview ka focus kya hoga — Data Analyst, Data Science ya Web Development — aur "
   "usi hisaab se sawaal puchta hai. Interview Hindi ya English, dono me ho sakta hai. "
   "Interviewer sirf sawaal nahi puchta — wo asal interviewer ki tarah react karta hai, "
-  "chuppi me sabr se wait karta hai, follow-up puchta hai. Camera se cheating par nazar "
+  "mic khula ho to bilkul chup rehta hai, beech me kabhi nahi bolta, follow-up puchta hai. Camera se cheating ke pattern par nazar "
   "rehti hai. Ant me PASS ya FAIL ka result, report, aur galtiyon ka review milta hai. "
   "Sab kuch browser me chalta hai, bilkul free.\"", quote)
 
@@ -385,13 +408,19 @@ P("\"Problem ye thi ki students ko asal jaisi interview practice milti hi nahi. 
 P("\"Interview room me split screen hoti hai — ek taraf AI interviewer, dusri taraf "
   "candidate ka camera. Interviewer Web Speech API se bolta hai, candidate awaaz se jawab "
   "deta hai. Sabse khaas baat iska behaviour hai: ye ek conversational state machine par "
-  "chalta hai. Candidate chup ho to pehle sabr se wait karta hai, phir 'please take your "
-  "time' bolta hai, aur der ho to sawaal dohrane ki peshkash karta hai. Jawab ke beech me "
-  "react karta hai, chhota jawab mile to example maangta hai, jawab bahut lamba ho to "
-  "shishtata se agle sawaal par le jata hai. English interview me Hindi bol di to formal "
+  "chalta hai. Sabse khaas niyam: candidate ka mic khula ho to robot bilkul chup rehta "
+  "hai — guidance sirf screen par text me dikhti hai. Robot sirf mic band hone par bolta "
+  "hai. Candidate chup ho aur mic band ho to 20 second baad 'please take your time' "
+  "bolta hai, 40 second par sawaal dohrane ki peshkash karta hai. Jawab repeat na ho aur "
+  "robot ki awaaz jawab me na aaye, iske liye transcript deduplication aur echo "
+  "prevention hai. Chhota jawab mile to example maangta hai. English interview me Hindi bol di to formal "
   "tareeke se tokta hai ki English me jawab do.\"", quote)
-P("\"Saath-saath camera nigrani chalti hai — chehra gayab, dusra banda, idhar-udhar "
-  "dekhna, tab badalna — sab integrity score me note hota hai. Har jawab gehrai, "
+P("\"Saath-saath camera nigrani chalti hai — chehra gayab, dusra banda, baar-baar neeche "
+  "ya side dekhna, tab badalna, paste karna — sab warning ke saath integrity score me "
+  "note hota hai, aur gambhir galtiyan dohrane par interview band ho jata hai. Sach ye "
+  "hai ki browser dusra phone seedha dekh nahi sakta, sirf harkaton ka pattern pakadta "
+  "hai. Interview se pehle camera-mic check hota hai aur refresh ho jaye to session "
+  "resume ho jata hai, data nahi udta. Har jawab gehrai, "
   "relevance, structure aur clarity par score hota hai. Ant me overall score 55 se upar "
   "aur integrity 60 se upar ho to PASS, warna FAIL — report ke saath. Uske baad Interview "
   "Review me candidate apni har galti dekh sakta hai aur sudhar sakta hai. Poora system "
