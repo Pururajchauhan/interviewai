@@ -28,29 +28,76 @@ function Avatar({ state, mode }) {
   const label = { speaking: "Speaking", listening: "Listening", thinking: "Considering your answer", idle: "Ready" }[state] || "Ready";
   return (
     <div className="avatarWrap">
+      <div className={`avatarRing ${state}`}>
       <svg viewBox="0 0 240 240" className={`avatar ${state}`} role="img" aria-label="AI interviewer">
-        <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#1d4ed8"/><stop offset="1" stopColor="#0f766e"/></linearGradient></defs>
-        <circle cx="120" cy="120" r="104" fill="#0b1220" stroke="url(#g)" strokeWidth="4"/>
+        <defs>
+          <radialGradient id="bgGrad" cx="0.5" cy="0.32" r="0.95">
+            <stop offset="0" stopColor="#16305c"/><stop offset="0.62" stopColor="#0b1a36"/><stop offset="1" stopColor="#060f22"/>
+          </radialGradient>
+          <linearGradient id="faceGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#1e3358"/><stop offset="1" stopColor="#101f3c"/>
+          </linearGradient>
+          <linearGradient id="accentGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#38bdf8"/><stop offset="1" stopColor="#2dd4bf"/>
+          </linearGradient>
+          <linearGradient id="suitGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#1b2c4f"/><stop offset="1" stopColor="#0c1832"/>
+          </linearGradient>
+        </defs>
+        <circle cx="120" cy="120" r="118" fill="url(#bgGrad)"/>
+        <circle cx="120" cy="112" r="86" fill="none" stroke="rgba(56,189,248,0.16)" strokeWidth="1.5"/>
+        <circle cx="120" cy="112" r="98" fill="none" stroke="rgba(45,212,191,0.10)" strokeWidth="1.5"/>
         <g className="head">
-          <rect x="62" y="52" width="116" height="104" rx="42" fill="#16233d" stroke="#3b82f6" strokeWidth="3"/>
-          <circle cx="94" cy="98" r="10" fill="#e2e8f0" className="eye"/><circle cx="146" cy="98" r="10" fill="#e2e8f0" className="eye"/>
-          <circle cx="94" cy="98" r="4" fill="#0f172a"/><circle cx="146" cy="98" r="4" fill="#0f172a"/>
+          <rect x="116" y="26" width="8" height="22" rx="4" fill="#3d5578"/>
+          <circle cx="120" cy="22" r="7.5" fill="url(#accentGrad)" className="antenna"/>
+          <rect x="44" y="94" width="16" height="40" rx="8" fill="#16294c" stroke="rgba(56,189,248,0.4)"/>
+          <rect x="180" y="94" width="16" height="40" rx="8" fill="#16294c" stroke="rgba(56,189,248,0.4)"/>
+          <rect x="48" y="104" width="8" height="20" rx="4" fill="url(#accentGrad)" opacity="0.75"/>
+          <rect x="184" y="104" width="8" height="20" rx="4" fill="url(#accentGrad)" opacity="0.75"/>
+          <rect x="58" y="46" width="124" height="112" rx="46" fill="url(#faceGrad)" stroke="rgba(125,211,252,0.45)" strokeWidth="2"/>
+          <rect x="70" y="58" width="100" height="88" rx="38" fill="rgba(4,12,28,0.55)"/>
+          <g className="eyes">
+            <ellipse cx="95" cy="97" rx="11" ry="12" fill="#e8f6ff" className="eye"/>
+            <ellipse cx="145" cy="97" rx="11" ry="12" fill="#e8f6ff" className="eye"/>
+            <circle cx="95" cy="98" r="5" fill="#0b2547"/>
+            <circle cx="145" cy="98" r="5" fill="#0b2547"/>
+            <circle cx="97" cy="95" r="1.8" fill="#ffffff"/>
+            <circle cx="147" cy="95" r="1.8" fill="#ffffff"/>
+            <path d="M82 80 Q95 74 108 80" stroke="url(#accentGrad)" strokeWidth="4" fill="none" strokeLinecap="round"/>
+            <path d="M132 80 Q145 74 158 80" stroke="url(#accentGrad)" strokeWidth="4" fill="none" strokeLinecap="round"/>
+          </g>
+          <ellipse cx="80" cy="118" rx="9" ry="5" fill="rgba(56,189,248,0.20)"/>
+          <ellipse cx="160" cy="118" rx="9" ry="5" fill="rgba(56,189,248,0.20)"/>
           {state === "speaking"
-            ? <ellipse cx="120" cy="132" rx="16" ry="9" fill="#38bdf8" className="mouth"/>
+            ? <ellipse cx="120" cy="130" rx="15" ry="10" fill="url(#accentGrad)" className="mouth"/>
             : state === "thinking"
-            ? <line x1="104" y1="134" x2="136" y2="134" stroke="#38bdf8" strokeWidth="5" strokeLinecap="round"/>
-            : <path d="M102 128 Q120 142 138 128" stroke="#38bdf8" strokeWidth="5" fill="none" strokeLinecap="round"/>}
-          <rect x="112" y="30" width="16" height="24" rx="8" fill="#334155"/><circle cx="120" cy="28" r="8" fill="#2dd4bf" className="antenna"/>
-          <rect x="48" y="92" width="14" height="34" rx="7" fill="#1e3a5f"/><rect x="178" y="92" width="14" height="34" rx="7" fill="#1e3a5f"/>
+            ? <line x1="105" y1="132" x2="135" y2="132" stroke="#fbbf24" strokeWidth="5" strokeLinecap="round"/>
+            : <path d="M103 126 Q120 141 137 126" stroke="url(#accentGrad)" strokeWidth="5" fill="none" strokeLinecap="round"/>}
+          <g className="wave" stroke="url(#accentGrad)" strokeWidth="3.5" fill="none" strokeLinecap="round">
+            <path d="M30 104 Q22 114 30 124"/><path d="M210 104 Q218 114 210 124"/>
+          </g>
         </g>
-        <path d="M70 196 Q120 168 170 196 L178 224 L62 224 Z" fill="#16233d" stroke="#334155"/>
-        <path d="M108 186 L120 202 L132 186 L126 224 L114 224 Z" fill="#e2e8f0"/>
+        <path d="M58 240 Q66 196 120 190 Q174 196 182 240 Z" fill="url(#suitGrad)" stroke="rgba(125,211,252,0.25)"/>
+        <path d="M104 192 L120 214 L136 192 L128 240 L112 240 Z" fill="#e8eef9"/>
+        <path d="M116 206 L124 206 L122 232 L120 238 L118 232 Z" fill="url(#accentGrad)"/>
       </svg>
+      </div>
       <div className="avatarName">AI Interviewer</div>
       <div className="avatarState"><span className={`dot ${state}`}/>{label} · {mode} mode</div>
     </div>
   );
 }
+
+const FEATURES = [
+  { title: "Resume-Based Questions", text: "Questions are generated from your own resume — your projects, skills and experience.",
+    icon: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13h6M9 17h6"/></svg> },
+  { title: "Live Voice Interview", text: "A formal spoken interview in English or Hindi, with follow-up questions based on your answers.",
+    icon: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 19v3"/></svg> },
+  { title: "Camera Proctoring", text: "Face presence, gaze direction, tab switching and fullscreen activity are monitored throughout.",
+    icon: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M23 7l-7 5 7 5z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg> },
+  { title: "Formal Performance Report", text: "A clear pass or fail verdict with per-question scores, feedback and an integrity report.",
+    icon: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg> },
+];
 
 export default function App() {
   const [screen, setScreen] = useState("setup");
@@ -258,21 +305,29 @@ export default function App() {
     <main className="page">
       <header className="hero">
         <div className="brand">InterviewAI</div>
-        <h1>Live AI Interview Practice</h1>
+        <h1>Live <span className="gradText">AI Interview</span> Practice</h1>
         <p>A formal interview conducted by an AI interviewer, based on your resume, with voice interaction, camera proctoring, and a detailed performance report.</p>
+        <div className="features">
+          {FEATURES.map((f) => (
+            <div className="feature" key={f.title}>
+              <div className="icon">{f.icon}</div><h3>{f.title}</h3><p>{f.text}</p>
+            </div>
+          ))}
+        </div>
       </header>
       <section className="card">
-        <h2>1. Candidate Resume</h2>
+        <h2><span className="step">1</span>Candidate Resume</h2>
         <input type="file" accept=".pdf,.txt" onChange={(e) => onResumeFile(e.target.files[0])} />
         <textarea rows={7} placeholder="Or paste your resume text here." value={resumeText}
           onChange={(e) => { setResumeText(e.target.value); setResume(parseResume(e.target.value)); }} />
         <button className="ghost" onClick={() => { setResumeText(SAMPLE_RESUME); setResume(parseResume(SAMPLE_RESUME)); }}>Use sample resume</button>
         {resume && <div className="parsed"><strong>Detected candidate:</strong> {resume.name}<br/>
-          <strong>Skills:</strong> {resume.skills.join(", ") || "None detected"}<br/>
+          <strong>Skills detected:</strong>
+          {resume.skills.length ? <span className="chips">{resume.skills.map((sk) => <span className="chip" key={sk}>{sk}</span>)}</span> : " None detected"}
           <strong>Projects:</strong> {resume.projects.join(" | ") || "None detected"}</div>}
       </section>
       <section className="card grid">
-        <h2 className="full">2. Interview Configuration</h2>
+        <h2 className="full"><span className="step">2</span>Interview Configuration</h2>
         <label>Interview language<select value={language} onChange={(e) => setLanguage(e.target.value)}>{LANGUAGES.map((l) => <option key={l}>{l}</option>)}</select></label>
         <label>Role<select value={role} onChange={(e) => setRole(e.target.value)}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select></label>
         <label>Difficulty<select value={difficulty} onChange={(e) => setDifficulty(e.target.value)}>{["Beginner","Intermediate","Advanced"].map((d) => <option key={d}>{d}</option>)}</select></label>
@@ -281,7 +336,7 @@ export default function App() {
         <label>Number of questions<select value={count} onChange={(e) => setCount(+e.target.value)}>{[5,8,10,15,20].map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
       </section>
       <section className="card">
-        <h2>3. Instructions</h2>
+        <h2><span className="step">3</span>Instructions</h2>
         <ul className="instructions">
           <li>Please remain seated in front of the camera for the duration of the interview.</li>
           <li>Please do not switch tabs or exit fullscreen mode. Such activity is recorded in the integrity report.</li>
@@ -289,11 +344,11 @@ export default function App() {
           <li>You may answer by voice or by typing. A formal performance report will be generated at the conclusion.</li>
         </ul>
         {notice && <p className="notice">{notice}</p>}
-        <button className="primary" onClick={startInterview}>Begin Interview</button>
+        <button className="primary beginBtn" onClick={startInterview}>Begin Interview</button>
       </section>
       {history.length > 0 && <section className="card"><h2>Previous Interviews</h2>
         <table><thead><tr><th>Date</th><th>Role</th><th>Language</th><th>Score</th><th>Result</th></tr></thead>
-        <tbody>{history.map((h, i) => <tr key={i}><td>{h.date}</td><td>{h.role}</td><td>{h.language}</td><td>{h.overall}/100</td><td>{h.passed ? "Pass" : "Fail"}</td></tr>)}</tbody></table>
+        <tbody>{history.map((h, i) => <tr key={i}><td>{h.date}</td><td>{h.role}</td><td>{h.language}</td><td>{h.overall}/100</td><td><span className={`pill ${h.passed ? "pass" : "fail"}`}>{h.passed ? "PASS" : "FAIL"}</span></td></tr>)}</tbody></table>
       </section>}
       <footer>InterviewAI — a student portfolio project by Pururaj Chauhan. All processing takes place in your browser.</footer>
     </main>
@@ -302,19 +357,26 @@ export default function App() {
   if (screen === "interview") return (
     <main className="room">
       <div className="roomBar">
-        <strong>InterviewAI</strong><span>{role} · {language} · {mode}</span>
+        <span className="brandMini">InterviewAI</span><span>{role} · {language} · {mode} mode</span>
         <span>Question {Math.min(qi + 1, questions.length)} of {questions.length}</span>
         <span className={secondsLeft < 120 ? "timer low" : "timer"}>{String(Math.floor(secondsLeft / 60)).padStart(2,"0")}:{String(secondsLeft % 60).padStart(2,"0")}</span>
-        <span>Integrity: {integrity}/100</span>
       </div>
+      <div className="progressWrap"><div className="progressBar" style={{ width: `${questions.length ? (Math.min(qi + 1, questions.length) / questions.length) * 100 : 0}%` }}/></div>
+      <div className="progressLabel"><span>Interview progress</span><span>{questions.length ? Math.round((Math.min(qi + 1, questions.length) / questions.length) * 100) : 0}%</span></div>
       <div className="split">
         <section className="panel interviewer"><Avatar state={avatarState} mode={mode}/>
-          <div className="currentQ">{questions[qi] ? localizeQuestion(questions[qi].text, language) : ""}</div>
+          <div className="currentQ"><span className="qLabel">Current Question</span>{questions[qi] ? localizeQuestion(questions[qi].text, language) : ""}</div>
+          <div className="namePlate"><span className="recDot"/>AI Interviewer</div>
         </section>
         <section className="panel candidate">
           <video ref={videoRef} autoPlay muted playsInline className="cam"/>
-          {!cameraOn && <div className="camFallback">Camera is not active.</div>}
+          {!cameraOn && <div className="camFallback">Camera is not active.<br/>The interview will continue without video proctoring.</div>}
+          <div className="namePlate"><span className="recDot"/>{resume?.name || "Candidate"}</div>
           <div className="faceStatus">{faceStatus}</div>
+          <div className="integrity">
+            <div className="integrityHead"><span>Integrity Score</span><span>{integrity}/100</span></div>
+            <div className="meter"><span className={integrity >= 80 ? "ok" : integrity >= 60 ? "mid" : "low"} style={{ width: `${integrity}%` }}/></div>
+          </div>
         </section>
       </div>
       <section className="answerBox">
@@ -328,10 +390,10 @@ export default function App() {
         {notice && <p className="notice">{notice}</p>}
       </section>
       <section className="transcript"><h3>Live Transcript</h3>
-        {transcript.map((t, i) => <p key={i}><strong>{t.who}:</strong> {t.text}</p>)}
+        {transcript.map((t, i) => <div key={i} className={`bubble ${t.who === "Interviewer" ? "interviewer" : "candidate"}`}><span className="who">{t.who}</span>{t.text}</div>)}
       </section>
       <section className="events"><h3>Integrity Events</h3>
-        {events.length ? events.map((e, i) => <p key={i}>{e.time} — {e.type}: {e.detail}</p>) : <p>No integrity events recorded.</p>}
+        {events.length ? events.map((e, i) => <p key={i}>{e.time} — {e.type}: {e.detail}</p>) : <p className="none">No integrity events recorded.</p>}
       </section>
     </main>
   );
@@ -340,28 +402,56 @@ export default function App() {
     <main className="page">
       <header className="hero"><div className="brand">InterviewAI</div><h1>Interview Performance Report</h1></header>
       <section className={`card verdict ${passed ? "pass" : "fail"}`}>
-        <div className="bigScore">{overall}/100</div>
+        <div className="gaugeWrap">
+          <svg className="gauge" width="216" height="216" viewBox="0 0 216 216">
+            <defs><linearGradient id="gaugeGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stopColor={passed ? "#0d9488" : "#be123c"}/>
+              <stop offset="1" stopColor={passed ? "#34d399" : "#fb7185"}/>
+            </linearGradient></defs>
+            <circle className="track" cx="108" cy="108" r="94"/>
+            <circle className="value" cx="108" cy="108" r="94" stroke="url(#gaugeGrad)"
+              strokeDasharray={2 * Math.PI * 94}
+              strokeDashoffset={2 * Math.PI * 94 * (1 - overall / 100)}/>
+          </svg>
+          <div className="gaugeCenter">
+            <div className="bigScore">{overall}<small>/100</small></div>
+            <div className="gaugeLabel">Overall Score</div>
+          </div>
+        </div>
         <div className="verdictText">{passed ? "PASS" : "FAIL"}</div>
         <p>{passed ? "The candidate has met the required standard for this practice interview." : "The candidate has not yet met the required standard. Please review the feedback below and practise again."}</p>
-        <p>Role: {role} · Language: {language} · Mode: {mode} · Integrity score: {integrity}/100 · Hindi-response warnings: {hindiWarnings}</p>
+        <div className="metaRow">
+          <span className="meta">Role: {role}</span>
+          <span className="meta">Language: {language}</span>
+          <span className="meta">Mode: {mode}</span>
+          <span className="meta">Integrity: {integrity}/100</span>
+          <span className="meta">Hindi-response warnings: {hindiWarnings}</span>
+        </div>
       </section>
-      <section className="card"><h2>Strengths and Areas for Improvement</h2>
-        <p><strong>Strengths:</strong> {strengths.length ? [...new Set(strengths)].join(", ") : "No area scored in the strong range in this attempt."}</p>
-        <p><strong>Areas for improvement:</strong> {weaknesses.length ? [...new Set(weaknesses)].join(", ") : "No major weak area was identified."}</p>
-      </section>
+      <div className="twoCol">
+        <section className="card swCard strength"><h2>Strengths</h2>
+          <p>{strengths.length ? [...new Set(strengths)].join(", ") : "No area scored in the strong range in this attempt."}</p>
+        </section>
+        <section className="card swCard improve"><h2>Areas for Improvement</h2>
+          <p>{weaknesses.length ? [...new Set(weaknesses)].join(", ") : "No major weak area was identified."}</p>
+        </section>
+      </div>
       <section className="card"><h2>Question-wise Assessment</h2>
         {results.map((r, i) => <div key={i} className="qa">
-          <p><strong>{i + 1}. [{r.topic}]</strong> {r.question}</p>
+          <p className="qText"><span className="topicTag">{r.topic}</span><strong>{i + 1}.</strong> {r.question}</p>
           <p><strong>Your answer:</strong> {r.answer || "(no answer)"}</p>
-          <div className="bar"><span style={{ width: `${r.score}%` }}/></div>
-          <p>Score: {r.score}/100 · Words: {r.words} · Filler words: {r.fillers}</p>
+          <div className="scoreRow">
+            <div className="bar"><span className={r.score >= 70 ? "good" : r.score >= 50 ? "mid" : "weak"} style={{ width: `${r.score}%` }}/></div>
+            <span className="scoreNum">{r.score}/100</span>
+          </div>
+          <p className="scoreMeta">Words: {r.words} · Filler words: {r.fillers}</p>
           <p><strong>Feedback:</strong> {r.feedback}</p>
         </div>)}
       </section>
       <section className="card"><h2>Integrity Report</h2>
         {events.length ? events.map((e, i) => <p key={i}>{e.time} — {e.type}: {e.detail}</p>) : <p>No integrity events were recorded during this interview.</p>}
       </section>
-      <div className="actions">
+      <div className="actions reportActions">
         <button className="primary" onClick={downloadReport}>Download Report</button>
         <button onClick={() => setScreen("setup")}>New Interview</button>
       </div>
