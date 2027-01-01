@@ -308,3 +308,41 @@ footer{text-align:center;color:var(--faint);padding:22px 12px 6px;font-size:13px
 .proctorWarning{color:#fecdd3;background:rgba(225,29,72,.13);border:1px solid rgba(251,113,133,.55);
   border-radius:14px;padding:14px 18px;margin:14px 0;font-weight:600;line-height:1.65;
   box-shadow:0 10px 30px rgba(225,29,72,.16)}
+
+/* ---------- End Interview: always visible ---------- */
+.roomBar{position:sticky;top:10px;z-index:60}
+.endInterviewBtn{background:linear-gradient(135deg,#e11d48,#9f1239);border:1px solid rgba(251,113,133,.65);
+  color:#fff;font-weight:800;letter-spacing:.01em;padding:11px 20px;border-radius:12px;
+  box-shadow:0 10px 28px rgba(225,29,72,.38);white-space:nowrap}
+.endInterviewBtn:hover{border-color:#fda4af;box-shadow:0 14px 34px rgba(225,29,72,.5)}
+.dialogOverlay{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:18px;
+  background:rgba(2,6,18,.78);backdrop-filter:blur(6px)}
+.dialogCard{width:min(460px,100%);background:var(--panel-solid);border:1px solid var(--line-strong);
+  border-radius:20px;padding:26px;box-shadow:var(--shadow);animation:rise .3s ease both}
+.dialogCard h2{margin:0 0 12px;font-size:21px}
+.dialogCard p{color:#dbe7fa;line-height:1.7;margin:0 0 10px}
+.dialogCard .dialogNote{color:var(--muted);font-size:14.5px}
+.dialogActions{justify-content:flex-end;margin-top:20px}
+.dialogActions button{padding:13px 24px}
+@media(max-width:640px){
+  .room{padding:10px}
+  .roomBar{top:6px;gap:9px 12px;padding:11px 13px;justify-content:space-between;text-align:left}
+  .roomMeta{display:none}
+  .roomQuestion{font-size:13.5px;font-weight:700;color:var(--text)}
+  .timer{font-size:16px;padding:4px 10px}
+  .endInterviewBtn{padding:11px 16px;font-size:15px}
+  .dialogActions button{flex:1}
+}
+
+/* ---------- Saved indicator + resume banner first ---------- */
+.resumeBanner{position:sticky;top:10px;z-index:70;margin-top:6px;
+  box-shadow:0 18px 44px rgba(2,6,18,.6),0 0 0 1px rgba(45,212,191,.25)}
+.savedIndicator{font-size:13.5px;font-weight:600;line-height:1.6;border-radius:11px;
+  padding:9px 14px;margin:12px 0;color:var(--muted);
+  background:rgba(5,12,26,.55);border:1px solid var(--line)}
+.savedIndicator.saved{color:#6ee7b7;border-color:rgba(52,211,153,.35)}
+.savedIndicator.found{color:#a5f3fc;border-color:rgba(34,211,238,.4)}
+.savedIndicator.error{color:#fda4af;border-color:rgba(251,113,133,.55);background:rgba(225,29,72,.1)}
+.room .savedIndicator{margin:10px 2px 0}
+.plainFieldset{border:none;margin:0;padding:0;min-width:0}
+.plainFieldset:disabled{opacity:.55}
