@@ -1,90 +1,1080 @@
-"""Generate the InterviewAI project explanation PDF for interview preparation."""
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.units import mm
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.lib.colors import HexColor
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak
-import os, shutil
+"""Generate the complete InterviewAI workflow and project explanation PDF.
 
-OUT = os.path.join(os.path.dirname(__file__), "InterviewAI-Project-Explanation.pdf")
-COPY = os.path.expanduser("~/workspace/your_files/interviewai-explanation/InterviewAI-Project-Explanation.pdf")
+Formal English, written so the project owner can explain the system clearly
+in interviews. The PDF is saved in docs/ and copied to the user's files.
+"""
+import os
+import shutil
+
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER, TA_LEFT
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import (
+    HRFlowable,
+    KeepTogether,
+    ListFlowable,
+    ListItem,
+    PageBreak,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    Table,
+    TableStyle,
+)
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, "InterviewAI-Project-Explanation.pdf")
+COPY = os.path.expanduser(
+    "~/workspace/your_files/interviewai-explanation/InterviewAI-Project-Explanation.pdf"
+)
+
+# Fonts: Noto Sans for English, Noto Sans Devanagari for formal Hindi examples.
+pdfmetrics.registerFont(TTFont("Noto", "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf"))
+pdfmetrics.registerFont(TTFont("Noto-Bold", "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"))
+pdfmetrics.registerFont(TTFont("Noto-Italic", "/usr/share/fonts/truetype/noto/NotoSans-Italic.ttf"))
+pdfmetrics.registerFont(
+    TTFont("NotoDev", "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf")
+)
+pdfmetrics.registerFontFamily(
+    "Noto", normal="Noto", bold="Noto-Bold", italic="Noto-Italic", boldItalic="Noto-Bold"
+)
+
+NAVY = colors.HexColor("#0f2a52")
+TEAL = colors.HexColor("#0f766e")
+CYAN = colors.HexColor("#0369a1")
+LIGHT = colors.HexColor("#e8f4f8")
+LIGHT_TEAL = colors.HexColor("#e0f2f1")
+GREY = colors.HexColor("#64748b")
+BORDER = colors.HexColor("#cbd5e1")
+AMBER_BG = colors.HexColor("#fff7ed")
+GREEN_BG = colors.HexColor("#ecfdf5")
+RED = colors.HexColor("#be123c")
 
 styles = getSampleStyleSheet()
-NAVY = HexColor("#0f2a52"); TEAL = HexColor("#0f766e")
-title = ParagraphStyle("t", parent=styles["Title"], textColor=NAVY, fontSize=26, leading=32)
-h1 = ParagraphStyle("h1", parent=styles["Heading1"], textColor=NAVY, fontSize=16, spaceBefore=16)
-h2 = ParagraphStyle("h2", parent=styles["Heading2"], textColor=TEAL, fontSize=13, spaceBefore=12)
-body = ParagraphStyle("b", parent=styles["BodyText"], fontSize=11, leading=16, spaceAfter=8)
+title = ParagraphStyle(
+    "Title2", parent=styles["Title"], fontName="Noto-Bold", textColor=NAVY,
+    fontSize=34, leading=40, alignment=TA_CENTER,
+)
+subtitle = ParagraphStyle(
+    "Subtitle2", parent=styles["BodyText"], fontName="Noto", textColor=TEAL,
+    fontSize=15, leading=21, alignment=TA_CENTER,
+)
+centre = ParagraphStyle(
+    "Centre", parent=styles["BodyText"], fontName="Noto", fontSize=11.5,
+    leading=17, alignment=TA_CENTER, textColor=colors.HexColor("#334155"),
+)
+h1 = ParagraphStyle(
+    "H1", parent=styles["Heading1"], fontName="Noto-Bold", textColor=NAVY,
+    fontSize=17, leading=22, spaceBefore=18, spaceAfter=8, keepWithNext=True,
+)
+h2 = ParagraphStyle(
+    "H2", parent=styles["Heading2"], fontName="Noto-Bold", textColor=TEAL,
+    fontSize=13.5, leading=18, spaceBefore=13, spaceAfter=5, keepWithNext=True,
+)
+h3 = ParagraphStyle(
+    "H3", parent=styles["Heading3"], fontName="Noto-Bold", textColor=CYAN,
+    fontSize=11.5, leading=16, spaceBefore=10, spaceAfter=4, keepWithNext=True,
+)
+body = ParagraphStyle(
+    "Body", parent=styles["BodyText"], fontName="Noto", fontSize=10.8,
+    leading=16.5, spaceAfter=7, alignment=TA_LEFT,
+)
+small = ParagraphStyle(
+    "Small", parent=body, fontSize=9.8, leading=14.5, textColor=colors.HexColor("#334155")
+)
+cell = ParagraphStyle("Cell", parent=body, fontSize=9.7, leading=13.8, spaceAfter=0)
+cell_bold = ParagraphStyle("CellBold", parent=cell, fontName="Noto-Bold", textColor=NAVY)
+quote = ParagraphStyle(
+    "Quote", parent=body, fontName="Noto-Italic", leftIndent=10, rightIndent=10,
+    textColor=colors.HexColor("#1e3a5f"), borderPadding=(6, 6, 6),
+)
+hindi = ParagraphStyle("Hindi", parent=body, fontName="NotoDev", fontSize=11, leading=17)
 
-def P(text, style=body): return Paragraph(text, style)
+
+def P(text, style=body):
+    return Paragraph(text, style)
+
+
+def bullets(items, style=body):
+    return ListFlowable(
+        [ListItem(P(item, style), leftIndent=14) for item in items],
+        bulletType="bullet", start="•", leftIndent=18, bulletFontSize=9,
+    )
+
+
+def numbered(items, style=body):
+    return ListFlowable(
+        [ListItem(P(item, style), leftIndent=16) for item in items],
+        bulletType="1", leftIndent=20, bulletFontSize=10,
+    )
+
+
+def make_table(rows, widths, header=True, zebra=True):
+    data = []
+    for i, row in enumerate(rows):
+        data.append([
+            P(f"<b>{value}</b>" if (header and i == 0) else value,
+              cell_bold if (header and i == 0) else cell)
+            for value in row
+        ])
+    table = Table(data, colWidths=widths, repeatRows=1 if header else 0, hAlign="CENTER")
+    commands = [
+        ("GRID", (0, 0), (-1, -1), 0.5, BORDER),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 7),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]
+    if header:
+        commands.append(("BACKGROUND", (0, 0), (-1, 0), LIGHT_TEAL))
+    if zebra:
+        for r in range(1 if header else 0, len(rows)):
+            if r % 2 == 0:
+                commands.append(("BACKGROUND", (0, r), (-1, r), colors.HexColor("#f8fafc")))
+    table.setStyle(TableStyle(commands))
+    return table
+
+
+def callout(heading, text, background=LIGHT):
+    inner = [[P(f"<b>{heading}</b><br/>{text}", small)]]
+    table = Table(inner, colWidths=[170 * mm], hAlign="CENTER")
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), background),
+        ("BOX", (0, 0), (-1, -1), 0.7, BORDER),
+        ("LEFTPADDING", (0, 0), (-1, -1), 10),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+        ("TOPPADDING", (0, 0), (-1, -1), 8),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+        ("ROUNDEDCORNERS", [4, 4, 4, 4]),
+    ]))
+    return table
+
+
+def flow_diagram(steps):
+    """Vertical workflow diagram made from styled table cells and arrows."""
+    rows = []
+    for i, (heading, text) in enumerate(steps):
+        rows.append([P(f"<b>{i + 1}. {heading}</b><br/><font size=9>{text}</font>", cell)])
+        if i < len(steps) - 1:
+            rows.append([P("<font color='#0f766e'><b>↓</b></font>",
+                           ParagraphStyle("arrow", parent=cell, alignment=TA_CENTER, fontSize=14))])
+    table = Table(rows, colWidths=[150 * mm], hAlign="CENTER")
+    commands = [
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 10),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+    ]
+    for r in range(0, len(rows), 2):
+        commands += [
+            ("BACKGROUND", (0, r), (-1, r), LIGHT if (r // 2) % 2 == 0 else LIGHT_TEAL),
+            ("BOX", (0, r), (-1, r), 0.8, TEAL),
+            ("ROUNDEDCORNERS", [5, 5, 5, 5]),
+        ]
+    table.setStyle(TableStyle(commands))
+    return table
+
+
 def footer(canvas, doc):
-    canvas.saveState(); canvas.setFont("Helvetica", 9); canvas.setFillColor(HexColor("#64748b"))
-    canvas.drawString(20*mm, 14*mm, "InterviewAI — Project Explanation")
-    canvas.drawRightString(190*mm, 14*mm, f"Page {doc.page}"); canvas.restoreState()
+    canvas.saveState()
+    canvas.setFont("Noto", 8.5)
+    canvas.setFillColor(GREY)
+    canvas.drawString(20 * mm, 14 * mm, "InterviewAI — Complete Workflow and Project Explanation")
+    canvas.drawRightString(190 * mm, 14 * mm, f"Page {doc.page}")
+    canvas.setStrokeColor(BORDER)
+    canvas.line(20 * mm, 17 * mm, 190 * mm, 17 * mm)
+    canvas.restoreState()
 
-story = [
-    Spacer(1, 38*mm), P("InterviewAI", title),
-    P("Live AI Interview Practice Platform", ParagraphStyle("s", parent=body, alignment=1, fontSize=14, textColor=TEAL)),
-    Spacer(1, 12*mm),
-    P("Project Explanation for Interview Preparation", ParagraphStyle("s2", parent=body, alignment=1, fontSize=12)),
-    P("Pururaj Chauhan<br/>B.Tech Computer Science and Engineering (Data Science)", ParagraphStyle("s3", parent=body, alignment=1)),
-    PageBreak(),
-    P("1. Problem Statement", h1),
-    P("Candidates preparing for interviews often have no structured way to practise under realistic conditions. Reading question lists does not reproduce the pressure of a live interviewer, follow-up questions, time limits, or conduct expectations. InterviewAI addresses this by conducting a formal, live, resume-based mock interview in the browser, with voice interaction, camera proctoring, and a measurable performance report."),
-    P("2. What the System Does", h1),
-    P("The candidate uploads a resume and configures the interview: language (English or Hindi), role, difficulty, duration, number of questions, and interviewer mode (Friendly, Professional, or Strict). An animated AI interviewer then conducts the interview on screen, in the manner of a video call. It greets the candidate formally, asks questions drawn from the resume and a role-based question bank, reacts to each answer as a real interviewer would, and asks adaptive follow-up questions. At the conclusion, the system produces a formal report with an overall score, a pass or fail result, strengths, areas for improvement, question-wise feedback, and an integrity report."),
-    P("3. Architecture", h1),
-    P("The application is a React single-page application built with Vite. It runs entirely in the browser, which keeps hosting free, avoids API keys, and protects privacy because the resume never leaves the candidate's device. The main modules are the setup screen, the interview room, the question and scoring engine, the proctoring monitor, and the report generator."),
-]
-rows = [["Component", "Technology", "Purpose"],
-["Front end", "React + Vite", "Setup, interview room, and report screens"],
-["Resume parsing", "pdf.js", "Extracts resume text in the browser"],
-["Speech output", "Web Speech API (Synthesis)", "The interviewer speaks each question"],
-["Speech input", "Web Speech API (Recognition)", "Candidate answers by voice (en-IN / hi-IN)"],
-["Camera", "getUserMedia", "Candidate video feed"],
-["Face detection", "Browser FaceDetector API", "Presence, multiple-face, approximate gaze checks"],
-["Storage", "localStorage", "Interview history and score trend"]]
-t = Table([[P(f"<b>{c}</b>" if i == 0 else c) for c in row] for i, row in enumerate(rows)], colWidths=[38*mm, 52*mm, 72*mm])
-t.setStyle(TableStyle([("BACKGROUND", (0,0), (-1,0), HexColor("#e0f2f1")), ("GRID", (0,0), (-1,-1), 0.5, HexColor("#cbd5e1")), ("VALIGN", (0,0), (-1,-1), "TOP"), ("TOPPADDING", (0,0), (-1,-1), 6), ("BOTTOMPADDING", (0,0), (-1,-1), 6)]))
-story += [t,
-    P("4. How Each Part Works", h1),
-    P("Resume understanding", h2),
-    P("PDF resumes are read with pdf.js, which extracts the text layer page by page. The engine then matches the text against a skills dictionary and identifies project lines and the candidate's name. Those skills and projects become interview questions, so the interview is personal rather than generic."),
-    P("Question generation and follow-ups", h2),
-    P("The question sequence combines an introduction, resume project questions, skill questions, role-specific questions, an advanced question at higher difficulty, and a closing question. After each answer, the engine checks whether the candidate mentioned a tool or gave a brief answer; if so, it inserts a follow-up question, exactly as a human interviewer probes an answer."),
-    P("Interviewer behaviour", h2),
-    P("The interviewer avatar has speaking, listening, and thinking expressions, with blinking and nodding animation. Reactions depend on the answer score, its length, and the selected mode: a strict interviewer presses for detail, a friendly interviewer encourages, and a professional interviewer remains measured. The interview opens with a formal greeting and closes with a formal thank-you."),
-    P("Language rule", h2),
-    P("The candidate selects Hindi or English before the interview begins. In an English interview, a Hindi response is detected through Devanagari script or common Hindi and Hinglish words; the interviewer formally instructs the candidate to respond in English, repeats the question, and records repeated occurrences in the report. In a Hindi interview, questions, reactions, and speech recognition operate in formal Hindi. The localisation layer is designed so that further languages can be added."),
-    P("Proctoring", h2),
-    P("During the interview, the system monitors the candidate through the camera. Where the browser supports the FaceDetector API, it checks face presence, multiple faces, and approximate gaze direction at intervals. Tab switches and fullscreen exits are always detected. Each event is logged with a timestamp and reduces the integrity score. These checks are approximations suitable for practice; the interface states their limits honestly."),
-    P("Scoring and the pass or fail decision", h2),
-    P("Each answer is scored out of 100 across four transparent components: depth, based on answer length; relevance, based on keyword coverage for the question; structure, based on organised explanation; and clarity, reduced by filler words. The overall score is the mean of the answer scores. The candidate passes with an overall score of at least 55 and an integrity score of at least 60."),
-    P("5. Limitations", h1),
-    P("Speech recognition is best supported in Chrome and Edge; typed answers remain available everywhere. Face and gaze detection depend on browser support and are approximations. Scoring is a transparent heuristic for practice feedback, not a substitute for human judgement. Hindi detection is designed to catch clear Hindi responses during an English interview."),
-    P("6. Interview Questions and Answers", h1),
-]
-qa = [
-("What problem does this project solve?", "It gives candidates a realistic, formal mock interview based on their own resume, with voice interaction, conduct monitoring, and measurable feedback, at no cost."),
-("Why does everything run in the browser?", "Free hosting, no API keys, and privacy: the resume never leaves the candidate's device."),
-("How are questions generated from the resume?", "pdf.js extracts the text; a skills dictionary and project detection identify what to ask about; those are combined with a role-based question bank."),
-("How does the interviewer react like a real interviewer?", "Every answer is scored immediately. The reaction depends on score, length, and mode, and follow-up questions probe tools mentioned or brief answers."),
-("How does proctoring work, and what are its limits?", "Face presence, multiple faces, and approximate gaze are checked where the browser supports face detection; tab and fullscreen events are always caught. It is an approximation for practice, not a high-stakes examination system."),
-("How is pass or fail decided?", "Mean answer score of at least 55 and integrity score of at least 60."),
-("How does the language rule work?", "The candidate chooses Hindi or English in advance. Hindi answers in an English interview are detected, formally corrected, and logged; Hindi mode runs the full interview in formal Hindi."),
-("What would you improve next?", "Additional languages, richer answer evaluation with a language model where a key is available, company-specific patterns, and a coding round."),
-]
-for q, a in qa:
-    story += [P(f"<b>{q}</b>", h2), P(a)]
+
+story = []
+
+# ---------------------------------------------------------------- title page
 story += [
-    P("7. One-Minute Explanation", h1),
-    P("InterviewAI is a live mock interview platform that runs entirely in the browser. The candidate uploads a resume, chooses the role, language, duration, and interviewer mode, and an animated AI interviewer conducts a formal interview on screen, asking questions from the resume and reacting to each answer with follow-ups. The camera monitors presence and conduct, and at the end the candidate receives a formal report with a score, a pass or fail result, and question-wise feedback."),
-    P("8. Three-Minute Explanation", h1),
-    P("The problem I addressed is that candidates cannot practise a realistic interview alone. Question lists do not create the pressure of a live interviewer, follow-up questions, or conduct expectations. InterviewAI conducts a formal interview in the browser. First, the candidate uploads a resume; pdf.js extracts the text locally, and the engine identifies skills and projects, which become interview questions alongside a role-based bank. The candidate selects English or Hindi, the duration, the number of questions, and whether the interviewer is friendly, professional, or strict. During the interview, the animated interviewer speaks each question using text-to-speech, the candidate answers by voice or typing, and the engine scores every answer for depth, relevance, structure, and clarity. Based on that score, the interviewer reacts and may ask a follow-up, for example about a tool the candidate mentioned. The camera monitors face presence, tab switches, and fullscreen exits, maintaining an integrity score. If the candidate answers in Hindi during an English interview, the system detects it, formally instructs them to respond in English, and repeats the question. At the conclusion, the candidate receives a formal report with an overall score, pass or fail, strengths, weaknesses, and question-wise feedback. Everything runs in the browser, so it is free to host and the resume never leaves the device."),
+    Spacer(1, 34 * mm),
+    P("InterviewAI", title),
+    Spacer(1, 4 * mm),
+    P("Live AI Interview Practice Platform", subtitle),
+    Spacer(1, 10 * mm),
+    HRFlowable(width="55%", thickness=1.2, color=TEAL, hAlign="CENTER"),
+    Spacer(1, 10 * mm),
+    P("Complete Workflow and Project Explanation", centre),
+    P("For Interview Preparation", centre),
+    Spacer(1, 16 * mm),
+    P("<b>Pururaj Chauhan</b>", centre),
+    P("B.Tech Computer Science and Engineering (Data Science)", centre),
+    P("Noida Institute of Engineering and Technology", centre),
+    Spacer(1, 18 * mm),
+    callout(
+        "Purpose of this document",
+        "This document explains the complete workflow, system architecture, internal "
+        "working, scoring method, proctoring, review system, limitations, and future "
+        "scope of InterviewAI in simple formal English, so that the project can be "
+        "explained confidently in an interview.",
+        GREEN_BG,
+    ),
+    PageBreak(),
 ]
-doc = SimpleDocTemplate(OUT, pagesize=A4, topMargin=20*mm, bottomMargin=20*mm, leftMargin=20*mm, rightMargin=20*mm,
-                        title="InterviewAI — Project Explanation", author="Pururaj Chauhan")
+
+# ---------------------------------------------------------------- contents
+story += [
+    P("Contents", h1),
+    make_table([
+        ["Section", "Topic"],
+        ["1", "Problem Statement"],
+        ["2", "Project Overview"],
+        ["3", "Complete User Workflow"],
+        ["4", "Workflow Diagram"],
+        ["5", "System Architecture"],
+        ["6", "How Each Part Works"],
+        ["7", "Technology Stack"],
+        ["8", "Folder Structure"],
+        ["9", "Data Flow"],
+        ["10", "Limitations"],
+        ["11", "Future Scope"],
+        ["12", "Interview Questions and Answers"],
+        ["13", "One-Minute Explanation Script"],
+        ["14", "Three-Minute Explanation Script"],
+        ["15", "Key Points to Remember"],
+    ], [28 * mm, 132 * mm]),
+    Spacer(1, 5 * mm),
+    callout(
+        "One-line summary",
+        "InterviewAI is a browser-based AI interviewer that reads the candidate's resume, "
+        "conducts a formal live interview in Hindi or English, monitors conduct through "
+        "the camera, and produces a pass/fail report with a detailed mistake review.",
+    ),
+]
+
+# ---------------------------------------------------------------- 1-2 overview
+story += [
+    P("1. Problem Statement", h1),
+    P(
+        "Candidates preparing for interviews often have no structured way to practise "
+        "under realistic conditions. Reading lists of interview questions does not "
+        "reproduce the pressure of a live interviewer, unexpected follow-up questions, "
+        "time limits, formal conduct expectations, or the need to explain one's own "
+        "resume clearly."
+    ),
+    P("The main problems are:"),
+    bullets([
+        "<b>No personalised practice:</b> generic question lists do not ask about the candidate's own projects and skills.",
+        "<b>No live interaction:</b> a static list cannot react to an answer, ask a follow-up, wait during silence, or manage time.",
+        "<b>No measurable feedback:</b> candidates usually do not know whether an answer was too short, lacked an example, contained filler words, or missed key concepts.",
+        "<b>No conduct practice:</b> candidates are not trained to remain present, attentive, and honest during an online interview.",
+        "<b>Language difficulty:</b> many candidates understand the subject but struggle to answer formally in English under pressure.",
+        "<b>Cost and access:</b> professional mock interviews can be expensive or unavailable to students.",
+    ]),
+    P(
+        "InterviewAI addresses these problems through a formal, live, resume-based mock "
+        "interview that runs in the browser. It combines resume parsing, an animated AI "
+        "interviewer, speech interaction, camera proctoring, transparent scoring, and a "
+        "detailed review of mistakes. It requires no paid service, no API key, and no "
+        "backend server."
+    ),
+    P("2. Project Overview", h1),
+    P(
+        "InterviewAI is a formal interview practice platform. The candidate first enters "
+        "formal details and uploads a resume. The candidate then configures the interview: "
+        "language, role, difficulty, duration, number of questions, and interviewer mode. "
+        "An animated AI interviewer appears on screen in the manner of a video call and "
+        "conducts the interview by voice."
+    ),
+    P("The interviewer is designed to behave like a real interviewer. It:"),
+    bullets([
+        "greets the candidate formally by name;",
+        "asks questions generated from the resume and a role-based question bank;",
+        "listens to spoken answers or accepts typed answers;",
+        "reacts according to the quality and length of each answer;",
+        "asks adaptive follow-up questions;",
+        "waits patiently during silence and gently prompts when required;",
+        "distinguishes a mid-answer pause from a finished answer;",
+        "manages the time budget for every question;",
+        "notices nervousness signals and adopts a supportive tone;",
+        "closes the interview professionally; and",
+        "produces a formal report and a detailed interview review.",
+    ]),
+    make_table([
+        ["Feature", "What it provides"],
+        ["Formal registration", "Candidate details and resume are collected before the interview begins."],
+        ["Resume-based questions", "Projects and skills from the resume become interview questions."],
+        ["Hindi or English interview", "The candidate selects the interview language before starting."],
+        ["AI agent behaviour", "Silence awareness, reactions, follow-ups, time management, and supportive prompts."],
+        ["Camera proctoring", "Face presence, multiple faces, approximate gaze, tab switching, and fullscreen monitoring."],
+        ["Transparent scoring", "Depth, relevance, structure, and clarity are measured for every answer."],
+        ["Pass/fail report", "Overall score, integrity score, strengths, weaknesses, and feedback."],
+        ["Interview review", "Every mistake is listed with the reason, strong-answer guidance, and improvement tips."],
+        ["History", "Past interviews are stored in the browser and can be reopened for review."],
+    ], [48 * mm, 122 * mm]),
+]
+
+# ---------------------------------------------------------------- 3 workflow
+story += [
+    P("3. Complete User Workflow", h1),
+    P(
+        "The complete workflow is deliberately formal. The interview never opens "
+        "directly. Registration, resume submission, and configuration are completed "
+        "first, in the same manner as a professional interview process."
+    ),
+    P("Step 1: Landing Page", h2),
+    P(
+        "The candidate opens the InterviewAI website and sees a formal introduction to "
+        "the platform, its main features, and the process. If previous interviews exist "
+        "in the browser, the history is also available. The candidate selects the option "
+        "to begin."
+    ),
+    P("Step 2: Candidate Details", h2),
+    P("The candidate enters formal details:"),
+    bullets([
+        "full name;",
+        "email address;",
+        "phone number;",
+        "college or institution;",
+        "degree or course; and",
+        "graduation year.",
+    ]),
+    P(
+        "The form validates every field. The full name is required, the email must have "
+        "a valid format, the phone number must contain 10 to 13 digits, and the "
+        "graduation year must be within a valid range. Clear formal error messages are "
+        "shown below incorrect fields. The candidate's name is later used in the "
+        "interviewer greeting, camera name plate, report, review, downloaded report, "
+        "and history."
+    ),
+    P("Step 3: Resume Upload", h2),
+    P(
+        "The candidate uploads a PDF or text resume, or pastes the resume text. A sample "
+        "resume option is also available for demonstration. PDF text is extracted inside "
+        "the browser with pdf.js. The system identifies the candidate's skills and "
+        "projects and displays them as confirmation. The resume is not uploaded to a "
+        "server, which protects privacy."
+    ),
+    P("Step 4: Interview Configuration", h2),
+    P("Before the interview begins, the candidate selects:"),
+    make_table([
+        ["Setting", "Available choices", "Purpose"],
+        ["Interview language", "English or Hindi", "Decides the language of questions, reactions, and speech recognition."],
+        ["Role", "Data Analyst, Data Science, Web Development, Human Resources / General", "Selects the role-based question bank."],
+        ["Difficulty", "Standard or Advanced", "Advanced adds a difficult problem-solving question."],
+        ["Duration", "5, 15, 30, or 60 minutes", "Controls the total interview time and per-question time budget."],
+        ["Number of questions", "Candidate-selected count", "Controls the length of the question sequence."],
+        ["Interviewer mode", "Friendly, Professional, or Strict", "Controls greeting, reactions, and strictness of feedback."],
+    ], [42 * mm, 58 * mm, 70 * mm]),
+    P(
+        "The candidate also reads formal instructions: answer in the selected language, "
+        "remain visible on camera, do not switch tabs, and do not leave fullscreen mode."
+    ),
+    P("Step 5: Interview Room", h2),
+    P(
+        "The interview room uses a split-screen video-call layout. The animated AI "
+        "interviewer appears on one side and the candidate's camera feed appears on the "
+        "other side. The screen also shows the interview timer, question progress, "
+        "per-question time budget, live integrity score, transcript, answer box, and "
+        "microphone controls."
+    ),
+    P(
+        "The interviewer formally greets the candidate by name and asks for an "
+        "introduction. Each question is spoken through text-to-speech and displayed in "
+        "the transcript. The candidate answers by voice or by typing. The interviewer "
+        "listens, reacts, may ask a follow-up question, and then proceeds."
+    ),
+    P("Step 6: Live Monitoring During the Interview", h2),
+    P(
+        "While the interview is running, the system monitors time, silence, answer "
+        "development, language, camera presence, tab activity, and fullscreen state. "
+        "Integrity events are recorded with timestamps and reduce the integrity score."
+    ),
+    P("Step 7: Formal Report and Pass/Fail Result", h2),
+    P(
+        "At the conclusion, the interviewer closes formally. The report screen displays "
+        "the overall score, PASS or FAIL verdict, integrity score, candidate and "
+        "interview details, strengths, areas for improvement, question-wise scores and "
+        "feedback, Hindi-response warnings where applicable, and the integrity event "
+        "log. The report can be downloaded as a formal text report."
+    ),
+    P("Step 8: Interview Review and Mistakes", h2),
+    P(
+        "The candidate then opens Interview Review. This section explains every mistake "
+        "made during the interview. It begins with the top mistakes to fix first, ranked "
+        "by frequency. For every question, it shows the question, the candidate's answer, "
+        "score, word count, filler count, time taken, specific mistakes, missing key "
+        "concepts, what a strong answer should include, and a practical improvement tip."
+    ),
+    P("Step 9: History and Repeated Practice", h2),
+    P(
+        "The completed interview is stored in browser localStorage. The candidate can "
+        "return later, view previous scores and results, and reopen any past interview "
+        "in the detailed review. This supports repeated practice and visible improvement "
+        "over time."
+    ),
+]
+
+# ---------------------------------------------------------------- 4 diagram
+story += [
+    P("4. Workflow Diagram", h1),
+    P("The complete candidate journey is shown below."),
+    Spacer(1, 3 * mm),
+    flow_diagram([
+        ("Landing Page", "Introduction, features, process, and previous interview history."),
+        ("Candidate Details", "Full name, email, phone, college, degree, and graduation year with validation."),
+        ("Resume Upload", "PDF or text resume is parsed locally for skills and projects."),
+        ("Interview Configuration", "Language, role, difficulty, duration, question count, and interviewer mode."),
+        ("Interview Room", "AI interviewer asks questions by voice; candidate answers by voice or typing."),
+        ("Live Agent and Proctoring", "Silence, reactions, follow-ups, language, camera, tab, and fullscreen are monitored."),
+        ("Formal Report", "Overall score, PASS/FAIL verdict, integrity score, strengths, and weaknesses."),
+        ("Interview Review", "Question-wise mistakes, missing concepts, strong-answer guidance, and tips."),
+        ("History", "The session is saved in the browser for future review and practice."),
+    ]),
+    Spacer(1, 4 * mm),
+    callout(
+        "How to explain the workflow in one sentence",
+        "The candidate registers formally, uploads a resume, configures the interview, "
+        "answers a live AI interviewer under camera monitoring, and finally receives a "
+        "pass/fail report and a detailed review of every mistake.",
+    ),
+]
+
+# ---------------------------------------------------------------- 5 architecture
+story += [
+    P("5. System Architecture", h1),
+    P(
+        "InterviewAI is a single-page React application built with Vite. The complete "
+        "system runs in the candidate's browser. There is no backend server, database, "
+        "paid API, or API key. This architecture was selected for three reasons: free "
+        "hosting, privacy, and simplicity of deployment."
+    ),
+    P("Architecture Diagram", h2),
+    make_table([
+        ["Layer", "Components", "Responsibility"],
+        ["Presentation layer", "Landing, candidate details, configuration, interview room, report, review, history screens", "Displays the formal workflow and collects candidate input."],
+        ["Interview engine", "Resume parser, question builder, scoring engine, reaction engine, follow-up generator, review analyser", "Contains the core interview intelligence and evaluation logic."],
+        ["Conversational agent layer", "State machine, silence timers, live acknowledgements, nervousness detection, time-budget manager", "Makes the interviewer aware of silence, pauses, answer length, and time."],
+        ["Speech layer", "SpeechSynthesis and SpeechRecognition", "Speaks questions and converts candidate speech into text."],
+        ["Proctoring layer", "Camera feed, FaceDetector where supported, visibility and fullscreen listeners", "Monitors presence and conduct and maintains the integrity score."],
+        ["Storage layer", "Browser localStorage", "Stores completed interview sessions and review history."],
+        ["Hosting layer", "Static hosting such as Vercel", "Serves the built React application over HTTPS."],
+    ], [38 * mm, 58 * mm, 74 * mm]),
+    Spacer(1, 3 * mm),
+    flow_diagram([
+        ("Candidate Input", "Details, resume, configuration, voice or typed answers, camera feed."),
+        ("React Interface", "Screens, avatar, transcript, timer, progress, and integrity meter."),
+        ("Interview Engine", "Parsing, questions, scoring, reactions, follow-ups, and mistake analysis."),
+        ("Browser Services", "Speech synthesis, speech recognition, camera, face detection, and local storage."),
+        ("Output", "Live interview, formal report, PASS/FAIL verdict, review, and saved history."),
+    ]),
+    P("Why a Browser-Only Architecture?", h2),
+    bullets([
+        "<b>Privacy:</b> the resume and interview answers remain on the candidate's device.",
+        "<b>Zero running cost:</b> no server, database, or paid speech API is required.",
+        "<b>Simple deployment:</b> the production build can be hosted on any static platform.",
+        "<b>Fast interaction:</b> scoring, reactions, and review generation happen immediately without network delay.",
+        "<b>Honest limitation:</b> browser speech and face-detection support varies, so typed answers and fallback monitoring are provided.",
+    ]),
+]
+
+# ---------------------------------------------------------------- 6 how it works
+story += [
+    P("6. How Each Part Works", h1),
+    P("6.1 Resume Parsing", h2),
+    P(
+        "When a PDF resume is uploaded, pdf.js reads the document page by page and "
+        "extracts the text layer. Text resumes and pasted resumes enter the same parsing "
+        "pipeline. The parser converts the text to lowercase for matching, then compares "
+        "it with a dictionary of recognised skills such as Python, SQL, Excel, Power BI, "
+        "Tableau, Pandas, NumPy, scikit-learn, machine learning, BERT, NLP, JavaScript, "
+        "React, Docker, Git, and databases."
+    ),
+    P(
+        "Project lines are identified from lines containing project-related wording with "
+        "a reasonable length. Duplicate skills and projects are removed. Up to 14 skills "
+        "and 5 projects are retained. The candidate's formal name comes from the "
+        "registration form, so the interviewer always addresses the correct person even "
+        "if resume name detection is uncertain."
+    ),
+    callout(
+        "Interview explanation",
+        "The resume is parsed locally with pdf.js. Skills are matched against a curated "
+        "dictionary and project lines are extracted. Those projects and skills are then "
+        "converted into personalised interview questions.",
+    ),
+    P("6.2 Question Generation from the Resume", h2),
+    P("The question builder creates a structured sequence:"),
+    numbered([
+        "<b>Introduction:</b> the candidate is asked to introduce themselves and summarise their background.",
+        "<b>Resume project questions:</b> up to two projects from the resume are selected. The candidate must explain the project, their role, and the result.",
+        "<b>Skill questions:</b> up to three listed skills are selected. The candidate must explain practical application and learning.",
+        "<b>Role questions:</b> questions are drawn from the selected role's question bank.",
+        "<b>Advanced question:</b> at Advanced difficulty, a difficult problem-solving question is added.",
+        "<b>Closing question:</b> the candidate is asked whether they have questions about the role or organisation.",
+    ]),
+    P(
+        "Every question carries expected keywords. These keywords are later used for "
+        "relevance scoring and for identifying missing key concepts in the review. Role "
+        "question banks cover Data Analyst, Data Science, Web Development, and Human "
+        "Resources / General."
+    ),
+    P("6.3 Adaptive Follow-Up Questions", h2),
+    P(
+        "After an answer, the follow-up generator examines what the candidate said. If "
+        "the candidate mentions a tool such as Python, SQL, Excel, Power BI, Tableau, "
+        "React, BERT, machine learning, Docker, or Git, and that tool was not already "
+        "the subject of the question, the interviewer asks for one specific task where "
+        "the tool was used and its outcome."
+    ),
+    P(
+        "If the answer is brief, the interviewer asks the candidate to walk through a "
+        "concrete example. This reproduces a central behaviour of real interviewers: "
+        "they do not merely move to the next prepared question; they probe the answer "
+        "that was actually given."
+    ),
+    P("6.4 AI Agent State Machine", h2),
+    P(
+        "The interviewer is controlled by a conversational state machine. It is aware of "
+        "the current question, elapsed time, silence duration, answer development, "
+        "previous answer quality, filler words, nervousness signals, and the remaining "
+        "interview time."
+    ),
+    make_table([
+        ["State", "Meaning", "Interviewer behaviour"],
+        ["Asking / Speaking", "The interviewer is delivering the greeting, question, reaction, or prompt.", "Avatar mouth moves; speaking ring and expression are active."],
+        ["Listening", "The candidate is answering.", "Avatar listens attentively and live acknowledgements update."],
+        ["Waiting patiently", "The candidate is silent after a question.", "Avatar becomes patient; gentle prompts are given only after suitable intervals."],
+        ["Thinking", "An answer has been submitted and is being evaluated.", "Avatar shows a thinking expression before reacting."],
+        ["Reacting", "The score and answer length are known.", "A formal reaction is selected according to score and interviewer mode."],
+        ["Closing", "All questions or the total duration are complete.", "The interviewer thanks the candidate and directs them to the report."],
+    ], [38 * mm, 58 * mm, 74 * mm]),
+    P("Silence and Pause Behaviour", h3),
+    make_table([
+        ["Situation", "System response"],
+        ["Silence for about 7 seconds", "Avatar changes to the waiting-patiently state."],
+        ["Silence for about 14 seconds", "“Please take your time. There is no hurry.”"],
+        ["Silence for about 30 seconds", "“Would you like me to repeat the question?”"],
+        ["Silence for about 55 seconds", "A reassuring check-in is given."],
+        ["Candidate stops mid-answer for about 12 seconds", "“I see. Please continue whenever you are ready, or submit your answer if you have finished.”"],
+        ["Answer develops well", "Live acknowledgements such as “Yes, please continue”, “I see”, “Interesting — please continue”, and “Understood”."],
+        ["Answer greatly exceeds the time budget", "A formal time check is given, followed if necessary by a polite interruption."],
+        ["Repeated short answers or heavy fillers", "Nervousness is detected and the interviewer adopts a supportive tone."],
+    ], [58 * mm, 112 * mm]),
+    P(
+        "The per-question time budget is calculated from the selected duration divided "
+        "by the number of questions, with a minimum budget. A time check is triggered "
+        "when a substantial answer exceeds approximately 1.5 times the budget. A polite "
+        "interruption is triggered once when the answer exceeds 230 words or "
+        "approximately 2.2 times the budget. Each prompt is controlled so that it does "
+        "not repeat continuously."
+    ),
+    P("Interviewer Modes", h3),
+    make_table([
+        ["Mode", "Behaviour"],
+        ["Friendly", "Warm greeting, encouragement, and supportive reactions."],
+        ["Professional", "Measured, formal, and balanced reactions."],
+        ["Strict", "Direct reactions, stronger demand for detail and evidence, and firmer correction."],
+    ], [42 * mm, 128 * mm]),
+]
+
+story += [
+    P("6.5 Speech Recognition and Text-to-Speech", h2),
+    P(
+        "The interviewer speaks through the Web Speech API's SpeechSynthesis interface. "
+        "English uses an Indian English voice setting where available, and Hindi uses "
+        "the Hindi voice setting. The avatar's mouth and speaking state are synchronised "
+        "with the spoken line."
+    ),
+    P(
+        "The candidate answers through SpeechRecognition. English recognition uses "
+        "en-IN and Hindi recognition uses hi-IN. Recognised speech is placed into the "
+        "answer area and transcript so that the candidate can see what the system heard. "
+        "Typed answers remain available at all times. This fallback is important because "
+        "speech recognition support is strongest in Chrome and Edge and may be absent "
+        "or restricted in some browsers."
+    ),
+    P(
+        "Camera and microphone access require a secure context, meaning HTTPS or "
+        "localhost, and explicit browser permission. If permission is denied, the "
+        "interface explains the situation and the interview can continue with typed "
+        "answers and the remaining monitoring features."
+    ),
+    P("6.6 Hindi Detection and the Language Rule", h2),
+    P(
+        "The candidate selects the interview language before the interview begins. The "
+        "system understands both Hindi and English, but only the selected language is "
+        "permitted during the interview."
+    ),
+    P("<b>English interview:</b> every answer is checked for Hindi. Detection uses two signals:"),
+    bullets([
+        "Devanagari script anywhere in the answer; or",
+        "a sufficient proportion of common Hindi and Hinglish words, such as <i>mera</i>, <i>mujhe</i>, <i>hai</i>, <i>nahi</i>, <i>kyunki</i>, <i>kaise</i>, and <i>chahiye</i>.",
+    ]),
+    P(
+        "If Hindi is detected, the answer is not accepted immediately. The interviewer "
+        "formally states:"
+    ),
+    P(
+        "“Please respond in English. Hindi is not permitted during this interview. "
+        "I will repeat the question, and you may answer again.”",
+        quote,
+    ),
+    P(
+        "The question is repeated, the candidate receives another opportunity, and the "
+        "warning is counted. Repeated Hindi use appears in the report and review."
+    ),
+    P(
+        "<b>Hindi interview:</b> the greeting, questions, reactions, agent prompts, and "
+        "closing are delivered in formal Hindi, and speech recognition operates in "
+        "Hindi. For example, the introduction question becomes:"
+    ),
+    P("कृपया अपना परिचय दीजिए और अपनी पृष्ठभूमि का संक्षिप्त विवरण दीजिए।", hindi),
+    P(
+        "Resume project, skill, and follow-up questions are also localised through "
+        "templates. The final report remains in formal English so that it is suitable "
+        "for sharing and record keeping. The localisation layer is structured so that "
+        "additional languages can be added later."
+    ),
+    P("6.7 Camera Proctoring and Cheating Detection", h2),
+    P(
+        "The candidate's camera feed is obtained through getUserMedia and displayed in "
+        "the interview room. Proctoring combines camera-based checks with browser "
+        "activity checks."
+    ),
+    make_table([
+        ["Check", "How it works", "Purpose"],
+        ["Face presence", "The browser FaceDetector API checks the video at intervals where supported.", "Detects whether the candidate has left the camera view."],
+        ["Multiple faces", "The detector can return more than one face.", "Warns when another person appears in the frame."],
+        ["Approximate gaze direction", "Face position and size are used as an approximation of attention and looking away.", "Encourages eye contact and attentiveness."],
+        ["Tab switching", "The document visibilitychange event is monitored.", "Detects movement to another browser tab or application."],
+        ["Fullscreen exit", "The fullscreenchange event is monitored.", "Detects leaving the controlled interview environment."],
+        ["Integrity score", "Each recorded event reduces the score from 100.", "Provides a measurable conduct result."],
+        ["Event log", "Every event is stored with time and description.", "Makes the report transparent and reviewable."],
+    ], [38 * mm, 68 * mm, 64 * mm]),
+    P(
+        "The live integrity meter changes colour according to the score: green for a "
+        "strong score, amber for a warning range, and red for a low score. The final "
+        "integrity score contributes directly to the pass/fail decision."
+    ),
+    callout(
+        "Honest technical position",
+        "Face and gaze detection are approximations and depend on browser support. "
+        "InterviewAI is a practice and training system, not a high-stakes examination "
+        "proctoring product. This limitation is stated in the interface, README, and "
+        "this document.",
+        AMBER_BG,
+    ),
+    P("6.8 Scoring System", h2),
+    P(
+        "Every submitted answer is scored immediately out of 100. The method is "
+        "transparent and explainable. It contains four components:"
+    ),
+    make_table([
+        ["Component", "Maximum", "How it is measured"],
+        ["Depth", "35", "Answer length, reaching full depth at approximately 90 words."],
+        ["Relevance", "35", "Coverage of the expected keywords attached to the question."],
+        ["Structure", "20", "Use of organised explanation markers such as first, second, finally, because, for example, as a result, and outcome, with additional credit for a developed answer."],
+        ["Clarity", "10", "Starts at 10 and is reduced for filler words such as um, uh, like, you know, basically, actually, and I mean."],
+    ], [38 * mm, 24 * mm, 108 * mm]),
+    P(
+        "An answer with fewer than three words receives a score of 5 because it cannot "
+        "be evaluated meaningfully. Feedback is generated from the score band. Scores of "
+        "75 and above are strong, 55 and above are satisfactory, 35 and above show "
+        "partial coverage, and lower scores require greater depth and structure. Four or "
+        "more filler words produce an additional clarity warning."
+    ),
+    P(
+        "This is a rule-based heuristic scoring engine. It does not claim to understand "
+        "an answer as deeply as a human interviewer or a large language model. Its value "
+        "is transparency: the candidate can understand exactly why marks were gained or "
+        "lost, and the same logic powers the detailed review."
+    ),
+    P("6.9 Pass and Fail Criteria", h2),
+    P(
+        "The overall performance score is the mean of all per-answer scores. The "
+        "candidate passes only when both conditions are satisfied:"
+    ),
+    make_table([
+        ["Criterion", "Pass requirement"],
+        ["Overall answer score", "At least 55 out of 100"],
+        ["Integrity score", "At least 60 out of 100"],
+    ], [70 * mm, 100 * mm]),
+    P(
+        "Therefore, strong answers alone are not sufficient if conduct is poor, and "
+        "perfect conduct alone is not sufficient if answer quality is weak. This reflects "
+        "real interview evaluation, where both competence and professional conduct matter."
+    ),
+    P("6.10 Report Generation", h2),
+    P("The formal report contains:"),
+    bullets([
+        "candidate name and interview configuration;",
+        "overall score and PASS or FAIL verdict;",
+        "integrity score;",
+        "strengths and areas for improvement;",
+        "question-wise scores and feedback;",
+        "Hindi-response warning count where applicable;",
+        "timestamped integrity events; and",
+        "a downloadable formal report.",
+    ]),
+    P("6.11 Interview Review and Mistake Detection", h2),
+    P(
+        "The review analyser examines every completed answer again. It detects specific "
+        "mistakes rather than giving only a general score."
+    ),
+    make_table([
+        ["Mistake detected", "Detection logic"],
+        ["No answer given", "Answer is empty or shorter than three words."],
+        ["Answer too short", "Answer contains fewer than 25 words."],
+        ["Answer lacked depth", "Answer contains fewer than 45 words."],
+        ["Missing key concepts", "At least half of the expected keywords are absent; the missing terms are named."],
+        ["No concrete example", "No example or experience marker is present."],
+        ["Weak answer structure", "A developed answer contains no structure marker."],
+        ["Excessive filler words", "Three or more filler words are detected."],
+        ["Hindi used in an English interview", "The Hindi warning flag was recorded for that answer."],
+        ["Long delay before answering", "Submission took more than approximately 90 seconds."],
+        ["Conduct mistakes", "Integrity events such as looking away, tab switching, multiple faces, or fullscreen exit are included with timestamps."],
+    ], [58 * mm, 112 * mm]),
+    P(
+        "For every question, the review provides the candidate's transcript, score, "
+        "word count, filler count, response time, mistakes, missing concepts, guidance "
+        "on what a strong answer should include, and a practical tip for each mistake. "
+        "Mistakes across the full interview are counted and ranked to produce the "
+        "“Top Mistakes to Fix First” summary."
+    ),
+]
+
+# ---------------------------------------------------------------- 7-9 tech
+story += [
+    P("7. Technology Stack", h1),
+    make_table([
+        ["Component", "Technology", "Purpose"],
+        ["Front end", "React 18", "Component-based screens, state management, avatar, report, and review interface."],
+        ["Build tool", "Vite 5", "Fast development server and optimised production build."],
+        ["Resume parsing", "pdf.js (pdfjs-dist)", "Extracts PDF text directly in the browser."],
+        ["Speech output", "Web Speech API — SpeechSynthesis", "Interviewer speaks questions, reactions, and prompts."],
+        ["Speech input", "Web Speech API — SpeechRecognition", "Candidate answers by voice in English or Hindi."],
+        ["Camera", "getUserMedia", "Candidate video feed in the interview room."],
+        ["Face detection", "Browser FaceDetector API", "Face presence, multiple-face, and approximate gaze checks where supported."],
+        ["Interview intelligence", "Custom JavaScript engine", "Resume parsing, question generation, scoring, reactions, follow-ups, Hindi detection, agent prompts, and mistake analysis."],
+        ["Storage", "Browser localStorage", "Interview history and reopenable review sessions."],
+        ["Styling", "Custom CSS", "Premium dark formal interface, glass panels, animations, responsive layout."],
+        ["Hosting", "Vercel or any static host", "Free HTTPS deployment of the production build."],
+        ["Version control", "Git and GitHub", "Source code, documentation, and deployment integration."],
+    ], [38 * mm, 48 * mm, 84 * mm]),
+    P(
+        "No backend framework, database, paid artificial intelligence API, or secret key "
+        "is required. This keeps the project free to run and suitable for a student "
+        "portfolio."
+    ),
+    P("8. Folder Structure", h1),
+    make_table([
+        ["Path", "Purpose"],
+        ["index.html", "Application entry page, title, metadata, favicon, and theme information."],
+        ["package.json", "Project metadata, scripts, and dependencies."],
+        ["package-lock.json", "Exact dependency versions for reproducible installation."],
+        ["vite.config.js", "Vite build and development configuration."],
+        ["src/main.jsx", "React application entry point."],
+        ["src/App.jsx", "Main application: screens, workflow, interview room, avatar, proctoring, report, review, and history."],
+        ["src/engine.js", "Core engine: resume parsing, question banks, question generation, scoring, reactions, follow-ups, Hindi detection, localisation, agent prompts, nervousness detection, and mistake analysis."],
+        ["src/styles.css", "Complete visual design system, layout, animations, meters, cards, and responsive styling."],
+        ["docs/InterviewAI-Project-Explanation.pdf", "This complete workflow and explanation document."],
+        ["docs/generate_explanation_pdf.py", "Python script that generates this PDF."],
+        ["README.md", "Formal project documentation, features, workflow, technology, setup, deployment, limitations, and viva points."],
+        ["LICENSE", "MIT licence in the author's name."],
+        [".gitattributes", "GitHub language detection configuration."],
+    ], [58 * mm, 112 * mm]),
+    P(
+        "The separation between App.jsx and engine.js is important. App.jsx manages the "
+        "user experience and browser services, while engine.js contains testable "
+        "interview logic. This makes the scoring, question generation, Hindi detection, "
+        "and review analysis easier to test independently."
+    ),
+    P("9. Data Flow", h1),
+    P("Data moves through the system in the following sequence:"),
+    numbered([
+        "<b>Candidate details</b> are validated and stored in React state.",
+        "<b>Resume file or text</b> is converted into plain text inside the browser.",
+        "<b>Resume parser</b> extracts skills and projects from the text.",
+        "<b>Configuration</b> supplies language, role, difficulty, duration, question count, and interviewer mode.",
+        "<b>Question builder</b> combines introduction, resume, skill, role, advanced, and closing questions.",
+        "<b>Speech synthesis</b> speaks the selected question in the selected language.",
+        "<b>Speech recognition or typing</b> converts the candidate response into an answer transcript.",
+        "<b>Language detector</b> checks whether the answer follows the selected language rule.",
+        "<b>Scoring engine</b> calculates depth, relevance, structure, clarity, feedback, word count, and filler count.",
+        "<b>Agent layer</b> selects the reaction, follow-up, supportive prompt, time prompt, or next question.",
+        "<b>Proctoring layer</b> records integrity events and updates the integrity score throughout.",
+        "<b>Report generator</b> calculates the overall score and PASS/FAIL result.",
+        "<b>Review analyser</b> converts answer and conduct data into mistakes, missing concepts, guidance, and tips.",
+        "<b>localStorage</b> saves the completed session for history and future review.",
+    ]),
+    make_table([
+        ["Data item", "Created from", "Used for"],
+        ["Candidate profile", "Registration form", "Greeting, name plate, report, review, and history."],
+        ["Resume text", "PDF, text file, paste, or sample", "Skill and project extraction."],
+        ["Skills and projects", "Resume parser", "Personalised questions."],
+        ["Question sequence", "Resume, role bank, difficulty, and count", "Live interview flow."],
+        ["Answer transcript", "Speech recognition or typing", "Scoring, follow-ups, language detection, and review."],
+        ["Answer score", "Depth, relevance, structure, and clarity", "Reaction, overall score, and feedback."],
+        ["Integrity events", "Camera and browser monitoring", "Integrity score, report, and conduct review."],
+        ["Mistake analysis", "Answers, keywords, fillers, timing, warnings, and events", "Interview Review and improvement plan."],
+        ["Saved session", "Complete interview result", "History and repeated practice."],
+    ], [42 * mm, 58 * mm, 70 * mm]),
+    callout(
+        "Privacy point for interviews",
+        "Candidate details, resume text, answers, and history remain in the browser. "
+        "No resume or answer is sent to a project server because the application has no "
+        "backend. Browser speech services themselves are provided by the browser vendor, "
+        "so their behaviour depends on the browser used.",
+        GREEN_BG,
+    ),
+]
+
+# ---------------------------------------------------------------- 10-11
+story += [
+    P("10. Limitations", h1),
+    P(
+        "A strong project explanation must state limitations honestly. InterviewAI has "
+        "the following limitations:"
+    ),
+    bullets([
+        "<b>Browser speech support:</b> speech recognition works best in Chrome and Edge. Some browsers do not provide it, so typed answers are always available.",
+        "<b>Voice quality:</b> text-to-speech voices depend on the device and browser. Hindi and Indian English voices may vary.",
+        "<b>Face detection support:</b> the FaceDetector API is not available in every browser. Where absent, tab and fullscreen monitoring continue and the interface states the limitation.",
+        "<b>Gaze approximation:</b> gaze direction is approximated from face information. It is not equivalent to dedicated eye-tracking hardware.",
+        "<b>Rule-based scoring:</b> answer scoring uses depth, keyword relevance, structure markers, and filler detection. It cannot judge factual correctness or originality as deeply as a human expert.",
+        "<b>Keyword dependence:</b> a correct answer using unusual terminology may receive lower relevance marks if expected concepts are not recognised.",
+        "<b>Hindi detection:</b> script and common-word matching catch clear Hindi responses, but heavily mixed language may not always be classified perfectly.",
+        "<b>Resume parsing:</b> scanned image-only PDFs without a text layer cannot be parsed reliably without OCR. Unusual resume layouts may affect project detection.",
+        "<b>Local history:</b> history is stored in one browser. Clearing browser data removes it, and it does not synchronise across devices.",
+        "<b>Practice purpose:</b> the system is designed for preparation and feedback, not for high-stakes recruitment decisions.",
+    ]),
+    P(
+        "These limitations do not weaken the project when they are explained correctly. "
+        "They show engineering judgement: the system provides a useful free practice "
+        "environment while being transparent about approximation and browser dependence."
+    ),
+    P("11. Future Scope", h1),
+    bullets([
+        "<b>Additional languages:</b> extend the localisation layer to more Indian and international languages.",
+        "<b>Language-model evaluation:</b> where an API key is available, add deeper semantic answer evaluation while retaining the transparent score breakdown.",
+        "<b>Coding round:</b> add an in-browser code editor, test cases, complexity discussion, and code-quality feedback.",
+        "<b>Company-specific patterns:</b> provide interview patterns for different companies and role levels.",
+        "<b>Advanced proctoring:</b> use a dedicated face-landmark model for more accurate gaze and head-pose estimation.",
+        "<b>Resume OCR:</b> support scanned resumes through optical character recognition.",
+        "<b>PDF report export:</b> generate a formatted PDF report directly from the browser.",
+        "<b>Progress analytics:</b> show score trends, repeated mistakes, filler reduction, and integrity improvement over time.",
+        "<b>Question bank expansion:</b> add larger role banks, behavioural frameworks, system-design questions, and data case studies.",
+        "<b>Accessibility:</b> improve keyboard navigation, captions, contrast options, and support for candidates who cannot use voice.",
+        "<b>Optional account system:</b> synchronise history across devices only with explicit candidate consent and strong privacy controls.",
+    ]),
+]
+
+# ---------------------------------------------------------------- 12 Q&A
+qa = [
+    (
+        "1. What problem does InterviewAI solve?",
+        "Candidates cannot easily practise a realistic interview alone. InterviewAI "
+        "provides a formal, resume-based live mock interview with voice interaction, "
+        "follow-up questions, camera monitoring, a pass/fail report, and a detailed "
+        "review of mistakes, at no cost."
+    ),
+    (
+        "2. Why does the complete system run in the browser?",
+        "The browser-only architecture keeps hosting free, removes the need for API "
+        "keys, and protects privacy because the resume and answers are not sent to a "
+        "project server. The trade-off is dependence on browser speech and face-"
+        "detection support, which is handled through typed answers and fallback monitoring."
+    ),
+    (
+        "3. How does the system generate questions from the resume?",
+        "pdf.js extracts resume text locally. The parser matches recognised skills and "
+        "identifies project lines. The question builder converts up to two projects and "
+        "three skills into questions, then combines them with an introduction, role-bank "
+        "questions, an optional advanced question, and a closing question."
+    ),
+    (
+        "4. How does the AI interviewer behave like a real interviewer?",
+        "It uses a conversational state machine. It knows whether it is speaking, "
+        "listening, waiting, or thinking. It reacts to answer quality, asks follow-ups, "
+        "waits during silence, prompts gently, detects a mid-answer pause, manages the "
+        "per-question time budget, notices nervousness, and closes formally."
+    ),
+    (
+        "5. How are silence and pauses handled?",
+        "After approximately seven seconds the avatar enters a waiting state. Gentle "
+        "prompts follow at longer intervals, including an offer to repeat the question. "
+        "If the candidate stops in the middle of an answer, the interviewer asks them "
+        "to continue when ready or submit if finished. Prompts are controlled so they "
+        "do not repeat continuously."
+    ),
+    (
+        "6. How does Hindi and English support work?",
+        "The candidate selects the language before starting. English mode uses English "
+        "questions and en-IN recognition. Hindi mode uses formal Hindi questions, "
+        "reactions, prompts, and hi-IN recognition. In English mode, Hindi is detected "
+        "through Devanagari script or common Hindi and Hinglish words; the candidate is "
+        "formally instructed to respond in English and the question is repeated."
+    ),
+    (
+        "7. How does camera proctoring work?",
+        "The camera feed is monitored for face presence, multiple faces, and approximate "
+        "gaze direction where the browser FaceDetector API is available. Tab switches "
+        "and fullscreen exits are monitored through browser events. Every event is "
+        "timestamped and reduces the integrity score."
+    ),
+    (
+        "8. What are the limits of proctoring?",
+        "It is an approximation for practice. FaceDetector support varies by browser, "
+        "and gaze estimation is not dedicated eye tracking. The interface and "
+        "documentation state this clearly. It should not be presented as a high-stakes "
+        "examination proctoring system."
+    ),
+    (
+        "9. How is each answer scored?",
+        "Each answer receives marks for depth out of 35, relevance out of 35, structure "
+        "out of 20, and clarity out of 10. Depth depends on development, relevance on "
+        "expected keyword coverage, structure on organised explanation markers, and "
+        "clarity is reduced by filler words. The method is transparent and explainable."
+    ),
+    (
+        "10. How are PASS and FAIL decided?",
+        "The overall score is the mean of all answer scores. The candidate passes only "
+        "with an overall score of at least 55 and an integrity score of at least 60. "
+        "Both competence and conduct must therefore be satisfactory."
+    ),
+    (
+        "11. How does Interview Review identify mistakes?",
+        "The review analyser checks answer length, missing expected concepts, absence of "
+        "an example, weak structure, filler words, Hindi use in English mode, long "
+        "delay, and conduct events. It names the missing concepts, explains what a "
+        "strong answer should include, gives a specific tip, and ranks the top mistakes "
+        "to fix first."
+    ),
+    (
+        "12. What would you improve in the next version?",
+        "I would add more languages, optional language-model evaluation for deeper "
+        "semantic feedback, a coding round, company-specific patterns, OCR for scanned "
+        "resumes, stronger face-landmark proctoring, formatted PDF report export, and "
+        "long-term progress analytics."
+    ),
+]
+
+story += [P("12. Interview Questions and Answers", h1)]
+for question, answer in qa:
+    story += [P(question, h2), P(answer)]
+
+# ---------------------------------------------------------------- scripts
+story += [
+    P("13. One-Minute Explanation Script", h1),
+    P(
+        "“InterviewAI is a live mock interview platform that runs entirely in the "
+        "browser. The candidate first enters formal details and uploads a resume. The "
+        "system extracts skills and projects locally, and the candidate selects the "
+        "interview language, role, duration, number of questions, and interviewer mode. "
+        "An animated AI interviewer then conducts a formal video-call-style interview, "
+        "asking resume-based questions, listening to spoken answers, reacting, and "
+        "asking follow-up questions. It also monitors silence, time, language, camera "
+        "presence, tab switching, and fullscreen activity. At the end, the candidate "
+        "receives a formal report with a score, a pass or fail result, and an Interview "
+        "Review that explains every mistake and how to improve. The project is free to "
+        "host, requires no API key, and protects privacy because the resume remains in "
+        "the browser.”",
+        quote,
+    ),
+    P("14. Three-Minute Explanation Script", h1),
+    P(
+        "“The problem I addressed is that candidates cannot practise a realistic "
+        "interview alone. Reading question lists does not reproduce the pressure of a "
+        "live interviewer, follow-up questions, time limits, formal conduct, or the need "
+        "to explain one's own resume clearly.",
+        quote,
+    ),
+    P(
+        "“InterviewAI begins with a formal workflow. The candidate enters their name, "
+        "email, phone number, college, degree, and graduation year, and uploads a "
+        "resume. The resume is parsed inside the browser using pdf.js. The engine "
+        "identifies skills and projects, and those become personalised interview "
+        "questions. The candidate then selects Hindi or English, the role, difficulty, "
+        "duration, number of questions, and whether the interviewer should be friendly, "
+        "professional, or strict.",
+        quote,
+    ),
+    P(
+        "“In the interview room, an animated AI interviewer appears in a video-call "
+        "layout opposite the candidate's camera feed. It greets the candidate formally "
+        "by name and speaks every question using text-to-speech. The candidate answers "
+        "by voice through speech recognition or by typing. The interviewer is controlled "
+        "by a conversational state machine, so it knows when it is speaking, listening, "
+        "waiting, or thinking. If the candidate is silent, it waits patiently and then "
+        "gently offers more time or repeats the question. If the candidate pauses in "
+        "the middle of an answer, it asks them to continue when ready. It reacts to "
+        "answer quality, asks follow-up questions about tools mentioned, manages the "
+        "time budget, and becomes supportive when nervousness signals are detected.",
+        quote,
+    ),
+    P(
+        "“The system also enforces the selected language. In an English interview, Hindi "
+        "is detected through Devanagari script or common Hindi and Hinglish words. The "
+        "interviewer formally instructs the candidate to respond in English and repeats "
+        "the question. In Hindi mode, the complete interview is conducted in formal "
+        "Hindi. During the interview, camera proctoring checks face presence, multiple "
+        "faces, and approximate gaze where the browser supports it, while tab switching "
+        "and fullscreen exits are always monitored. These events form an integrity score.",
+        quote,
+    ),
+    P(
+        "“Every answer is scored transparently for depth, relevance, structure, and "
+        "clarity, including filler-word detection. The candidate passes with an overall "
+        "score of at least 55 and an integrity score of at least 60. The final report "
+        "shows the verdict, strengths, weaknesses, question-wise feedback, and integrity "
+        "events. The Interview Review goes further: it shows every mistake, such as a "
+        "short answer, missing key concepts, no concrete example, weak structure, filler "
+        "words, Hindi use, long delay, or looking away, and gives specific guidance to "
+        "improve. The complete system runs in the browser, so it is free to host, needs "
+        "no API key, and keeps the resume private.”",
+        quote,
+    ),
+    P("15. Key Points to Remember", h1),
+    bullets([
+        "<b>Problem:</b> realistic interview practice is difficult to obtain alone.",
+        "<b>Workflow:</b> details, resume, configuration, live interview, report, review, history.",
+        "<b>Personalisation:</b> questions come from the candidate's own projects and skills.",
+        "<b>Agent behaviour:</b> silence awareness, reactions, follow-ups, time management, and supportive prompts.",
+        "<b>Language:</b> Hindi or English is selected before the interview; the rule is enforced formally.",
+        "<b>Proctoring:</b> face, gaze approximation, tab, and fullscreen events create an integrity score.",
+        "<b>Scoring:</b> depth 35, relevance 35, structure 20, clarity 10.",
+        "<b>Pass rule:</b> overall score at least 55 and integrity score at least 60.",
+        "<b>Review:</b> every mistake is named, explained, and converted into an improvement tip.",
+        "<b>Architecture:</b> React and Vite in the browser, with pdf.js, Web Speech API, camera APIs, and localStorage.",
+        "<b>Privacy and cost:</b> no backend, no paid API, and no resume upload to a project server.",
+        "<b>Honest limitation:</b> scoring and proctoring are transparent approximations for practice, not replacements for human judgement.",
+    ]),
+    Spacer(1, 6 * mm),
+    callout(
+        "Final advice",
+        "Explain the problem first, then the workflow, then the internal engine, and "
+        "finally the limitations and future scope. A clear and honest explanation "
+        "creates a stronger impression than exaggerated claims.",
+        GREEN_BG,
+    ),
+]
+
+# ---------------------------------------------------------------- build
+doc = SimpleDocTemplate(
+    OUT,
+    pagesize=A4,
+    topMargin=20 * mm,
+    bottomMargin=20 * mm,
+    leftMargin=20 * mm,
+    rightMargin=20 * mm,
+    title="InterviewAI — Complete Workflow and Project Explanation",
+    author="Pururaj Chauhan",
+    subject="InterviewAI workflow, architecture, scoring, proctoring, review, and interview preparation",
+    keywords="InterviewAI, AI interviewer, resume parsing, speech recognition, proctoring, Hindi, English",
+)
 doc.build(story, onFirstPage=footer, onLaterPages=footer)
 os.makedirs(os.path.dirname(COPY), exist_ok=True)
 shutil.copyfile(OUT, COPY)
-print("Wrote", OUT, "and", COPY)
+print(f"Wrote {OUT}")
+print(f"Copied to {COPY}")
