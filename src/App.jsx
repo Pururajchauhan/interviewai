@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ROLES, MODES, LANGUAGES, parseResume, buildQuestions, scoreAnswer, followUpFor, greetingFor, reactionForLanguage, closingFor, localizeQuestion, detectHindi, HINDI_INSTRUCTION, analyzeAnswer, topMistakes, agentPrompt, liveAcknowledgement, nervousnessLevel } from "./engine.js";
+import { MODES, LANGUAGES, parseResume, detectInterviewFocus, buildQuestions, scoreAnswer, followUpFor, greetingFor, reactionForLanguage, closingFor, localizeQuestion, detectHindi, HINDI_INSTRUCTION, analyzeAnswer, topMistakes, agentPrompt, liveAcknowledgement, nervousnessLevel } from "./engine.js";
 
 const SAMPLE_RESUME = `Pururaj Chauhan
 B.Tech Computer Science and Engineering (Data Science), graduating 2028
@@ -106,7 +106,6 @@ export default function App() {
   const [reviewSession, setReviewSession] = useState(null);
   const [resumeText, setResumeText] = useState("");
   const [resume, setResume] = useState(null);
-  const [role, setRole] = useState("Data Analyst");
   const [difficulty, setDifficulty] = useState("Intermediate");
   const [duration, setDuration] = useState(15);
   const [count, setCount] = useState(8);
@@ -127,6 +126,7 @@ export default function App() {
   const [hindiWarnings, setHindiWarnings] = useState(0);
   const [history, setHistory] = useState(() => { try { return JSON.parse(localStorage.getItem("interviewai-history") || "[]"); } catch { return []; } });
   const [notice, setNotice] = useState("");
+  const detected = detectInterviewFocus(resume || parseResume(resumeText || ""));
   const [agentStatus, setAgentStatus] = useState("");
   const videoRef = useRef(null); const streamRef = useRef(null); const recogRef = useRef(null);
   const stateRef = useRef({}); stateRef.current = { screen, qi, questions, results, integrity, events, hindiWarnings, answer, avatarState, language, duration, count };
@@ -266,7 +266,7 @@ export default function App() {
   async function startInterview() {
     const parsed = resume || parseResume(resumeText || SAMPLE_RESUME);
     setResume(parsed);
-    const qs = buildQuestions({ resume: parsed, role, difficulty, count });
+    const qs = buildQuestions({ resume: parsed, difficulty, count });
     setQuestions(qs); setQi(0); setResults([]); setTranscript([]); setEvents([]); setIntegrity(100); setHindiWarnings(0); setAnswer("");
     setSecondsLeft(duration * 60); setScreen("interview");
     setTimeout(async () => {
@@ -340,7 +340,7 @@ export default function App() {
     phaseRef.current = "closing"; setAgentStatus(language === "Hindi" ? "साक्षात्कार समाप्त किया जा रहा है" : "Concluding the interview"); speak(closingFor(language, mode, passed), language, null, setAvatarState);
     streamRef.current?.getTracks().forEach((t) => t.stop());
     document.exitFullscreen?.().catch(() => {});
-    const entry = { date: new Date().toLocaleString(), role, language, mode, overall, passed,
+    const entry = { date: new Date().toLocaleString(), focus: detected.focus, language, mode, overall, passed,
       integrity: stateRef.current.integrity, candidate, results: res,
       events: stateRef.current.events, hindiWarnings: stateRef.current.hindiWarnings };
     const hist = [entry, ...history].slice(0, 20); setHistory(hist);
@@ -356,7 +356,7 @@ export default function App() {
   function downloadReport() {
     const lines = [
       "InterviewAI — Formal Interview Performance Report", "",
-      `Candidate: ${candidate.fullName || resume?.name || "Candidate"}`, `Role: ${role}`, `Interview language: ${language}`,
+      `Candidate: ${candidate.fullName || resume?.name || "Candidate"}`, `Detected interview focus: ${detected.focus}`, `Interview language: ${language}`,
       `Interviewer mode: ${mode}`, `Date: ${new Date().toLocaleString()}`, "",
       `Overall score: ${overall}/100`, `Result: ${passed ? "PASS" : "FAIL"}`,
       `Integrity score: ${integrity}/100`, `Hindi-response warnings: ${hindiWarnings}`, "",
@@ -389,7 +389,7 @@ export default function App() {
     setNotice(""); setScreen("config");
   }
   function openReview(session) { setReviewSession(session); setScreen("review"); }
-  const currentSession = { date: new Date().toLocaleString(), role, language, mode, overall, passed, integrity, candidate, results, events, hindiWarnings };
+  const currentSession = { date: new Date().toLocaleString(), focus: detected.focus, language, mode, overall, passed, integrity, candidate, results, events, hindiWarnings };
 
   if (screen === "details") return (
     <main className="page">
@@ -449,8 +449,8 @@ export default function App() {
         <button className="primary beginBtn" onClick={proceedToConfig}>Continue to Interview Configuration</button>
       </section>
       {history.length > 0 && <section className="card"><h2>Previous Interviews</h2>
-        <div className="tableWrap"><table><thead><tr><th>Date</th><th>Candidate</th><th>Role</th><th>Language</th><th>Score</th><th>Result</th><th>Review</th></tr></thead>
-        <tbody>{history.map((h, i) => <tr key={i}><td>{h.date}</td><td>{h.candidate?.fullName || "-"}</td><td>{h.role}</td><td>{h.language}</td><td>{h.overall}/100</td>
+        <div className="tableWrap"><table><thead><tr><th>Date</th><th>Candidate</th><th>Focus</th><th>Language</th><th>Score</th><th>Result</th><th>Review</th></tr></thead>
+        <tbody>{history.map((h, i) => <tr key={i}><td>{h.date}</td><td>{h.candidate?.fullName || "-"}</td><td>{h.focus || h.role || "-"}</td><td>{h.language}</td><td>{h.overall}/100</td>
           <td><span className={`pill ${h.passed ? "pass" : "fail"}`}>{h.passed ? "PASS" : "FAIL"}</span></td>
           <td>{h.results?.length ? <button className="smallBtn" onClick={() => openReview(h)}>Review</button> : <span className="scoreMeta">Not available</span>}</td></tr>)}</tbody></table></div>
       </section>}
@@ -468,7 +468,11 @@ export default function App() {
       <section className="card grid">
         <h2 className="full"><span className="step">3</span>Interview Settings</h2>
         <label>Interview language<select value={language} onChange={(e) => setLanguage(e.target.value)}>{LANGUAGES.map((l) => <option key={l}>{l}</option>)}</select></label>
-        <label>Role<select value={role} onChange={(e) => setRole(e.target.value)}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select></label>
+        <div className="detectedFocus full">
+          <span className="detectedLabel">Detected interview focus</span>
+          <strong>{detected.focus}</strong>
+          <span className="detectedNote">Based on your resume{detected.evidence.length ? ` — signals detected: ${detected.evidence.join(", ")}` : ""}. Questions will be drawn from your projects, skills and this focus area. No manual selection is required.</span>
+        </div>
         <label>Difficulty<select value={difficulty} onChange={(e) => setDifficulty(e.target.value)}>{["Beginner","Intermediate","Advanced"].map((d) => <option key={d}>{d}</option>)}</select></label>
         <label>Interviewer mode<select value={mode} onChange={(e) => setMode(e.target.value)}>{MODES.map((m) => <option key={m}>{m}</option>)}</select></label>
         <label>Duration (minutes)<select value={duration} onChange={(e) => setDuration(+e.target.value)}>{[5,15,30,60].map((d) => <option key={d} value={d}>{d}</option>)}</select></label>
@@ -495,7 +499,7 @@ export default function App() {
   if (screen === "interview") return (
     <main className="room">
       <div className="roomBar">
-        <span className="brandMini">InterviewAI</span><span>{role} · {language} · {mode} mode</span>
+        <span className="brandMini">InterviewAI</span><span>{detected.focus} · {language} · {mode} mode</span>
         <span>Question {Math.min(qi + 1, questions.length)} of {questions.length}</span>
         <span className={secondsLeft < 120 ? "timer low" : "timer"}>{String(Math.floor(secondsLeft / 60)).padStart(2,"0")}:{String(secondsLeft % 60).padStart(2,"0")}</span>
       </div>
@@ -548,7 +552,7 @@ export default function App() {
         <p>A detailed review of every mistake made during the interview, with guidance on what a strong answer should include.</p>
         <div className="metaRow">
           <span className="meta">Candidate: {sess.candidate?.fullName || "-"}</span>
-          <span className="meta">Role: {sess.role}</span>
+          <span className="meta">Focus: {sess.focus || sess.role || "-"}</span>
           <span className="meta">Language: {sess.language}</span>
           <span className="meta">Score: {sess.overall}/100</span>
           <span className="meta">Result: {sess.passed ? "PASS" : "FAIL"}</span>
@@ -645,7 +649,7 @@ export default function App() {
         <p>{passed ? "The candidate has met the required standard for this practice interview." : "The candidate has not yet met the required standard. Please review the feedback below and practise again."}</p>
         <div className="metaRow">
           <span className="meta">Candidate: {candidate.fullName || resume?.name || "-"}</span>
-          <span className="meta">Role: {role}</span>
+          <span className="meta">Detected focus: {detected.focus}</span>
           <span className="meta">Language: {language}</span>
           <span className="meta">Mode: {mode}</span>
           <span className="meta">Integrity: {integrity}/100</span>
