@@ -6,22 +6,26 @@ The application runs entirely in the browser. It requires no paid services, no A
 
 ## Features
 
+- **Formal candidate registration.** The interview does not open directly. The candidate first provides formal details — full name, email, phone number, college or institution, degree or course, graduation year, and target role — with validation, together with the resume. The candidate's name is used by the interviewer and shown on the report and review.
 - **Resume-based questions.** Upload a PDF or text resume, or paste the resume text. The system extracts the candidate's name, skills, and projects in the browser using pdf.js, and asks questions about them.
 - **Configurable interview.** Select the interview language (English or Hindi), role (Data Analyst, Data Science, Web Development, Human Resources / General), difficulty, duration (5, 15, 30, or 60 minutes), number of questions, and interviewer mode (Friendly, Professional, or Strict).
 - **Animated AI interviewer.** A formally presented interviewer avatar with speaking, listening, and thinking expressions, blinking, and nodding. The interviewer greets the candidate, reacts to each answer, asks follow-up questions based on what the candidate said, and closes the interview professionally.
+- **Conversational agent behaviour.** The interviewer behaves as an aware agent rather than a question machine: it waits patiently during silence, gently prompts ("Please take your time", "Would you like me to repeat the question?"), distinguishes a mid-answer pause from a finished answer, acknowledges the answer as it develops, politely interrupts answers that run far beyond the per-question time budget, detects nervousness signals (repeated very short answers, heavy filler use) and adopts a supportive tone, and manages time against the configured duration. Avatar expressions match each state: speaking, listening attentively, waiting patiently, and thinking.
 - **Voice interaction.** Questions are spoken using the Web Speech API (text-to-speech). Answers may be given by voice using speech recognition (en-IN for English, hi-IN for Hindi), with a typed-answer option always available.
 - **Language rule.** The candidate selects Hindi or English before the interview. In an English interview, a Hindi response is detected (Devanagari script or common Hindi/Hinglish words), the interviewer formally instructs the candidate to respond in English, the question is repeated, and repeated occurrences are recorded in the report. In a Hindi interview, the interviewer speaks formal Hindi throughout.
 - **Camera proctoring.** Candidate camera feed with face-presence detection where the browser supports it, multiple-face and no-face warnings, approximate gaze-away detection, tab-switch detection, and fullscreen-exit detection. A live integrity score and a timestamped event log are maintained.
 - **Scoring and report.** Each answer is scored for depth, relevance, structure, and clarity (including filler-word detection). The final report gives an overall score, a pass or fail result, strengths, areas for improvement, question-wise feedback, and the integrity report. The report can be downloaded.
-- **Interview history.** Past interview results are stored in the browser with their scores.
+- **Interview review.** After the interview, a detailed review shows every mistake made: answers that were too short, missing key concepts, filler words, absence of a concrete example, weak structure, Hindi used in an English interview, long delays, and conduct events with timestamps. Each question includes what a strong answer should contain and specific improvement tips, with a summary of the top mistakes to fix first.
+- **Interview history.** Past interviews are stored in the browser; each can be reopened in the detailed review.
 
 ## How It Works
 
-1. **Setup.** The candidate uploads a resume and configures the interview. Resume parsing happens locally; no resume data leaves the browser.
-2. **Question generation.** The engine combines an introduction question, questions about the candidate's projects and skills, role-specific questions from the question bank, and a closing question. Difficulty adds an advanced problem-solving question.
-3. **Live interview.** The interviewer speaks each question. After each answer, the engine scores the answer, selects a reaction appropriate to the interviewer mode and answer quality, and may insert an adaptive follow-up question — for example, probing a tool the candidate mentioned, or requesting a concrete example after a brief answer.
-4. **Proctoring.** During the interview, the system monitors face presence (using the browser's FaceDetector API where available), tab visibility, and fullscreen state. Each event reduces the integrity score and is logged with a timestamp.
-5. **Result.** The overall score is the mean of the per-answer scores. The candidate passes with an overall score of at least 55 and an integrity score of at least 60.
+1. **Candidate details.** The candidate enters formal details and uploads a resume. Details are validated before proceeding. Resume parsing happens locally; no data leaves the browser.
+2. **Configuration.** The candidate selects the interview language, role, difficulty, duration, number of questions, and interviewer mode, and reads the formal instructions.
+3. **Question generation.** The engine combines an introduction question, questions about the candidate's projects and skills, role-specific questions from the question bank, and a closing question. Difficulty adds an advanced problem-solving question.
+4. **Live interview.** The interviewer speaks each question. After each answer, the engine scores the answer, selects a reaction appropriate to the interviewer mode and answer quality, and may insert an adaptive follow-up question — for example, probing a tool the candidate mentioned, or requesting a concrete example after a brief answer.
+5. **Proctoring.** During the interview, the system monitors face presence (using the browser's FaceDetector API where available), tab visibility, and fullscreen state. Each event reduces the integrity score and is logged with a timestamp.
+6. **Result and review.** The overall score is the mean of the per-answer scores. The candidate passes with an overall score of at least 55 and an integrity score of at least 60. The interview review then analyses every answer for specific mistakes and improvement guidance.
 
 ## Technology
 
