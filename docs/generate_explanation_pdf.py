@@ -282,14 +282,14 @@ story += [
     P(
         "InterviewAI is a formal interview practice platform. The candidate first enters "
         "formal details and uploads a resume. The candidate then configures the interview: "
-        "language, role, difficulty, duration, number of questions, and interviewer mode. "
+        "language, difficulty, duration, number of questions, and interviewer mode. The interview focus is detected automatically from the resume; there is no manual role selection. "
         "An animated AI interviewer appears on screen in the manner of a video call and "
         "conducts the interview by voice."
     ),
     P("The interviewer is designed to behave like a real interviewer. It:"),
     bullets([
         "greets the candidate formally by name;",
-        "asks questions generated from the resume and a role-based question bank;",
+        "asks questions generated from the resume and the question bank for the focus area detected from the resume;",
         "listens to spoken answers or accepts typed answers;",
         "reacts according to the quality and length of each answer;",
         "asks adaptive follow-up questions;",
@@ -360,7 +360,7 @@ story += [
     make_table([
         ["Setting", "Available choices", "Purpose"],
         ["Interview language", "English or Hindi", "Decides the language of questions, reactions, and speech recognition."],
-        ["Role", "Data Analyst, Data Science, Web Development, Human Resources / General", "Selects the role-based question bank."],
+        ["Detected interview focus", "Data Analyst, Data Science, Web Development, or General — detected automatically", "Weighted resume signals (skills, projects, education, experience) select the question bank. Displayed formally; no manual selection."],
         ["Difficulty", "Standard or Advanced", "Advanced adds a difficult problem-solving question."],
         ["Duration", "5, 15, 30, or 60 minutes", "Controls the total interview time and per-question time budget."],
         ["Number of questions", "Candidate-selected count", "Controls the length of the question sequence."],
@@ -424,7 +424,7 @@ story += [
         ("Landing Page", "Introduction, features, process, and previous interview history."),
         ("Candidate Details", "Full name, email, phone, college, degree, and graduation year with validation."),
         ("Resume Upload", "PDF or text resume is parsed locally for skills and projects."),
-        ("Interview Configuration", "Language, role, difficulty, duration, question count, and interviewer mode."),
+        ("Interview Configuration", "Detected focus displayed; language, difficulty, duration, question count, and interviewer mode selected."),
         ("Interview Room", "AI interviewer asks questions by voice; candidate answers by voice or typing."),
         ("Live Agent and Proctoring", "Silence, reactions, follow-ups, language, camera, tab, and fullscreen are monitored."),
         ("Formal Report", "Overall score, PASS/FAIL verdict, integrity score, strengths, and weaknesses."),
@@ -509,15 +509,15 @@ story += [
         "<b>Introduction:</b> the candidate is asked to introduce themselves and summarise their background.",
         "<b>Resume project questions:</b> up to two projects from the resume are selected. The candidate must explain the project, their role, and the result.",
         "<b>Skill questions:</b> up to three listed skills are selected. The candidate must explain practical application and learning.",
-        "<b>Role questions:</b> questions are drawn from the selected role's question bank.",
+        "<b>Focus questions:</b> questions are drawn from the question bank of the focus area detected from the resume.",
         "<b>Advanced question:</b> at Advanced difficulty, a difficult problem-solving question is added.",
         "<b>Closing question:</b> the candidate is asked whether they have questions about the role or organisation.",
     ]),
     P(
         "Every question carries expected keywords. These keywords are later used for "
-        "relevance scoring and for identifying missing key concepts in the review. Role "
+        "relevance scoring and for identifying missing key concepts in the review. Focus-area "
         "question banks cover Data Analyst, Data Science, Web Development, and Human "
-        "Resources / General."
+        "General."
     ),
     P("6.3 Adaptive Follow-Up Questions", h2),
     P(
@@ -796,8 +796,8 @@ story += [
         "<b>Candidate details</b> are validated and stored in React state.",
         "<b>Resume file or text</b> is converted into plain text inside the browser.",
         "<b>Resume parser</b> extracts skills and projects from the text.",
-        "<b>Configuration</b> supplies language, role, difficulty, duration, question count, and interviewer mode.",
-        "<b>Question builder</b> combines introduction, resume, skill, role, advanced, and closing questions.",
+        "<b>Configuration</b> displays the focus detected from the resume and supplies language, difficulty, duration, question count, and interviewer mode.",
+        "<b>Question builder</b> combines introduction, resume, skill, detected-focus, advanced, and closing questions.",
         "<b>Speech synthesis</b> speaks the selected question in the selected language.",
         "<b>Speech recognition or typing</b> converts the candidate response into an answer transcript.",
         "<b>Language detector</b> checks whether the answer follows the selected language rule.",
@@ -813,7 +813,7 @@ story += [
         ["Candidate profile", "Registration form", "Greeting, name plate, report, review, and history."],
         ["Resume text", "PDF, text file, paste, or sample", "Skill and project extraction."],
         ["Skills and projects", "Resume parser", "Personalised questions."],
-        ["Question sequence", "Resume, role bank, difficulty, and count", "Live interview flow."],
+        ["Question sequence", "Resume, detected-focus bank, difficulty, and count", "Live interview flow."],
         ["Answer transcript", "Speech recognition or typing", "Scoring, follow-ups, language detection, and review."],
         ["Answer score", "Depth, relevance, structure, and clarity", "Reaction, overall score, and feedback."],
         ["Integrity events", "Camera and browser monitoring", "Integrity score, report, and conduct review."],
@@ -864,7 +864,7 @@ story += [
         "<b>Resume OCR:</b> support scanned resumes through optical character recognition.",
         "<b>PDF report export:</b> generate a formatted PDF report directly from the browser.",
         "<b>Progress analytics:</b> show score trends, repeated mistakes, filler reduction, and integrity improvement over time.",
-        "<b>Question bank expansion:</b> add larger role banks, behavioural frameworks, system-design questions, and data case studies.",
+        "<b>Question bank expansion:</b> add larger focus-area banks, behavioural frameworks, system-design questions, and data case studies.",
         "<b>Accessibility:</b> improve keyboard navigation, captions, contrast options, and support for candidates who cannot use voice.",
         "<b>Optional account system:</b> synchronise history across devices only with explicit candidate consent and strong privacy controls.",
     ]),
@@ -890,7 +890,7 @@ qa = [
         "3. How does the system generate questions from the resume?",
         "pdf.js extracts resume text locally. The parser matches recognised skills and "
         "identifies project lines. The question builder converts up to two projects and "
-        "three skills into questions, then combines them with an introduction, role-bank "
+        "three skills into questions, detects the interview focus from weighted resume signals, then combines them with an introduction, focus-bank "
         "questions, an optional advanced question, and a closing question."
     ),
     (
@@ -971,7 +971,7 @@ story += [
         "“InterviewAI is a live mock interview platform that runs entirely in the "
         "browser. The candidate first enters formal details and uploads a resume. The "
         "system extracts skills and projects locally, and the candidate selects the "
-        "interview language, role, duration, number of questions, and interviewer mode. "
+        "interview language, duration, number of questions, and interviewer mode, while the system detects the interview focus from the resume itself. "
         "An animated AI interviewer then conducts a formal video-call-style interview, "
         "asking resume-based questions, listening to spoken answers, reacting, and "
         "asking follow-up questions. It also monitors silence, time, language, camera "
@@ -995,7 +995,7 @@ story += [
         "email, phone number, college, degree, and graduation year, and uploads a "
         "resume. The resume is parsed inside the browser using pdf.js. The engine "
         "identifies skills and projects, and those become personalised interview "
-        "questions. The candidate then selects Hindi or English, the role, difficulty, "
+        "questions and detects the interview focus automatically. The candidate then selects Hindi or English, difficulty, "
         "duration, number of questions, and whether the interviewer should be friendly, "
         "professional, or strict.",
         quote,
