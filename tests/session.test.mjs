@@ -129,3 +129,113 @@ test("microphone status labels are formal and complete", () => {
   }
   assert.equal(micStatusLabel("granted"), "Microphone ready");
 });
+
+// ---------- Reload regression tests (refresh at every stage) ----------
+import {
+  SESSION_KEY, shouldPersistSession, restorePlan, writeSession,
+  readSavedSession, reconstructReviewSession,
+} from "../src/session.js";
+
+function fakeStorage(initial = {}) {
+  const map = new Map(Object.entries(initial));
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
+    dump: () => Object.fromEntries(map),
+  };
+}
+
+// Simulate: app saves state, page refreshes, app boots and reads it back.
+function simulateReload(state) {
+  const storage = fakeStorage();
+  const written = writeSession(storage, serializeSession(state));
+  assert.equal(written.ok, true);
+  return readSavedSession(storage);
+}
+
+test("reload at details stage restores candidate and resume exactly", () => {
+  const saved = simulateReload({
+    screen: "details",
+    candidate: { fullName: "Pururaj Chauhan", email: "p@example.com", phone: "9876543210", college: "NIET", degree: "B.Tech CSE", graduationYear: "2028" },
+    resumeText: "Pururaj Chauhan\nSkills: Python, SQL",
+    resume: { name: "Pururaj Chauhan", skills: ["Python", "SQL"], projects: [] },
+  });
+  assert.ok(saved);
+  assert.deepEqual(restorePlan(saved), { action: "resume", screen: "details" });
+  assert.equal(saved.candidate.email, "p@example.com");
+  assert.equal(saved.candidate.college, "NIET");
+  assert.match(saved.resumeText, /Python/);
+});
+
+test("reload at configuration stage restores settings exactly", () => {
+  const saved = simulateReload({
+    ...midInterview, screen: "config", questions: [], qi: 0, results: [],
+    language: "Hindi", difficulty: "Advanced", duration: 30, count: 10, mode: "Strict",
+  });
+  assert.ok(saved);
+  assert.deepEqual(restorePlan(saved), { action: "resume", screen: "config" });
+  assert.equal(saved.language, "Hindi");
+  assert.equal(saved.difficulty, "Advanced");
+  assert.equal(saved.duration, 30);
+  assert.equal(saved.count, 10);
+  assert.equal(saved.mode, "Strict");
+  assert.equal(saved.candidate.fullName, "Pururaj Chauhan");
+});
+
+test("reload mid-interview restores question, answer, results and timer", () => {
+  const saved = simulateReload(midInterview);
+  assert.ok(saved);
+  assert.deepEqual(restorePlan(saved), { action: "resume", screen: "interview" });
+  assert.equal(saved.qi, 1);
+  assert.equal(saved.answer, midInterview.answer);
+  assert.equal(saved.results.length, 1);
+  assert.equal(saved.secondsLeft, 640);
+  assert.equal(saved.integrity, 92);
+  assert.equal(saved.transcript.length, 2);
+});
+
+test("reload at report stage offers the saved report, not the interview", () => {
+  const saved = simulateReload({ ...midInterview, screen: "report", completed: true, qi: 2, answer: "" });
+  assert.ok(saved);
+  assert.deepEqual(restorePlan(saved), { action: "report", screen: "report" });
+  assert.equal(saved.completed, true);
+  assert.equal(saved.results.length, 1);
+});
+
+test("reload at review stage restores the review with its results", () => {
+  const reviewSession = {
+    date: "2 Jan 2027", focus: "Data Science", language: "English", mode: "Professional",
+    overall: 62, passed: true, integrity: 92, hindiWarnings: 1, terminatedReason: "",
+    candidate: midInterview.candidate, results: midInterview.results, events: midInterview.events,
+  };
+  const saved = simulateReload({ ...midInterview, screen: "review", completed: true, reviewSession });
+  assert.ok(saved);
+  assert.deepEqual(restorePlan(saved), { action: "report", screen: "review" });
+  const review = reconstructReviewSession(saved);
+  assert.equal(review.overall, 62);
+  assert.equal(review.results.length, 1);
+  assert.equal(review.events.length, 1);
+  assert.equal(review.candidate.fullName, "Pururaj Chauhan");
+  // Stored slim: no duplicated results inside reviewSession in the raw save.
+  const raw = JSON.parse(fakeStorage({ [SESSION_KEY]: JSON.stringify(serializeSession({ ...midInterview, screen: "review", completed: true, reviewSession })) }).getItem(SESSION_KEY));
+  assert.equal(raw.reviewSession.results, undefined);
+});
+
+test("saved session is never overwritten before the candidate chooses", () => {
+  const saved = simulateReload(midInterview);
+  assert.equal(shouldPersistSession(saved), false);
+  assert.equal(shouldPersistSession(null), true);
+  assert.deepEqual(restorePlan(null), { action: "none", screen: "details" });
+});
+
+test("storage failure is reported, not silent", () => {
+  const quotaStorage = {
+    getItem: () => null,
+    setItem: () => { const e = new Error("full"); e.name = "QuotaExceededError"; throw e; },
+  };
+  const result = writeSession(quotaStorage, serializeSession(midInterview));
+  assert.equal(result.ok, false);
+  assert.equal(result.error, "QuotaExceededError");
+  assert.equal(readSavedSession({ getItem: () => { throw new Error("blocked"); } }), null);
+});
