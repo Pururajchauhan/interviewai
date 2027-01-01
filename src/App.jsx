@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ROLES, MODES, LANGUAGES, parseResume, buildQuestions, scoreAnswer, followUpFor, greetingFor, reactionForLanguage, closingFor, localizeQuestion, detectHindi, HINDI_INSTRUCTION } from "./engine.js";
+import { ROLES, MODES, LANGUAGES, parseResume, buildQuestions, scoreAnswer, followUpFor, greetingFor, reactionForLanguage, closingFor, localizeQuestion, detectHindi, HINDI_INSTRUCTION, analyzeAnswer, topMistakes, agentPrompt, liveAcknowledgement, nervousnessLevel } from "./engine.js";
 
 const SAMPLE_RESUME = `Pururaj Chauhan
 B.Tech Computer Science and Engineering (Data Science), graduating 2028
@@ -25,7 +25,7 @@ function speak(text, language, onDone, setState) {
 }
 
 function Avatar({ state, mode }) {
-  const label = { speaking: "Speaking", listening: "Listening", thinking: "Considering your answer", idle: "Ready" }[state] || "Ready";
+  const label = { speaking: "Speaking", listening: "Listening", thinking: "Considering your answer", waiting: "Waiting patiently", idle: "Ready" }[state] || "Ready";
   return (
     <div className="avatarWrap">
       <div className={`avatarRing ${state}`}>
@@ -100,7 +100,10 @@ const FEATURES = [
 ];
 
 export default function App() {
-  const [screen, setScreen] = useState("setup");
+  const [screen, setScreen] = useState("details");
+  const [candidate, setCandidate] = useState({ fullName: "", email: "", phone: "", college: "", degree: "", graduationYear: "", targetRole: "Data Analyst" });
+  const [formErrors, setFormErrors] = useState({});
+  const [reviewSession, setReviewSession] = useState(null);
   const [resumeText, setResumeText] = useState("");
   const [resume, setResume] = useState(null);
   const [role, setRole] = useState("Data Analyst");
@@ -124,9 +127,17 @@ export default function App() {
   const [hindiWarnings, setHindiWarnings] = useState(0);
   const [history, setHistory] = useState(() => { try { return JSON.parse(localStorage.getItem("interviewai-history") || "[]"); } catch { return []; } });
   const [notice, setNotice] = useState("");
+  const [agentStatus, setAgentStatus] = useState("");
   const videoRef = useRef(null); const streamRef = useRef(null); const recogRef = useRef(null);
-  const stateRef = useRef({}); stateRef.current = { screen, qi, questions, results, integrity, events, hindiWarnings };
+  const stateRef = useRef({}); stateRef.current = { screen, qi, questions, results, integrity, events, hindiWarnings, answer, avatarState, language, duration, count };
   const penaltyRef = useRef({});
+  const questionStartRef = useRef(Date.now());
+  const hindiThisQuestionRef = useRef(false);
+  const lastActivityRef = useRef(Date.now());
+  const promptStageRef = useRef(0);
+  const interruptRef = useRef(false);
+  const supportiveRef = useRef(false);
+  const phaseRef = useRef("idle"); // asking | answering | thinking | closing
 
   const logEvent = (type, detail, penalty = 0) => {
     const now = Date.now();
@@ -195,11 +206,61 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screen]);
 
+
+  // Conversational agent awareness: silence, pauses, answer length and time budget.
+  useEffect(() => {
+    if (screen !== "interview") return;
+    const tick = setInterval(() => {
+      const st = stateRef.current;
+      if (phaseRef.current !== "answering" || st.avatarState === "speaking") return;
+      const now = Date.now();
+      const silentFor = (now - lastActivityRef.current) / 1000;
+      const onQuestionFor = (now - questionStartRef.current) / 1000;
+      const words = (st.answer || "").split(/\s+/).filter(Boolean).length;
+      const budget = Math.max(45, (st.duration * 60) / Math.max(1, st.count));
+      const say = (key) => {
+        const text = agentPrompt(st.language, key);
+        setTranscript((t) => [...t, { who: "Interviewer", text }]);
+        phaseRef.current = "asking";
+        speak(text, st.language, () => { phaseRef.current = "answering"; lastActivityRef.current = Date.now(); }, setAvatarState);
+      };
+      // Answer far too long: polite interruption, once per question.
+      if (!interruptRef.current && (words > 230 || onQuestionFor > budget * 2.2)) {
+        interruptRef.current = true;
+        setAgentStatus(st.language === "Hindi" ? "समय प्रबंधन" : "Managing time politely");
+        say("tooLong");
+        return;
+      }
+      // Approaching the per-question budget with a substantial answer: time check.
+      if (!interruptRef.current && words > 60 && onQuestionFor > budget * 1.5 && promptStageRef.current < 4) {
+        promptStageRef.current = 4; say("timeCheck"); return;
+      }
+      if (words === 0) {
+        // Candidate has not begun: patient waiting, then gentle prompts.
+        if (silentFor > 55 && promptStageRef.current < 3) { promptStageRef.current = 3; say("stillThere"); }
+        else if (silentFor > 30 && promptStageRef.current < 2) { promptStageRef.current = 2; say("repeatOffer"); }
+        else if (silentFor > 14 && promptStageRef.current < 1) { promptStageRef.current = 1; setAvatarState("waiting"); say("takeTime"); }
+        else if (silentFor > 7) { setAvatarState("waiting"); setAgentStatus(st.language === "Hindi" ? "धैर्यपूर्वक प्रतीक्षा" : "Waiting patiently"); }
+      } else if (silentFor > 12 && promptStageRef.current < 5) {
+        // Mid-answer pause: candidate may have finished or be thinking.
+        promptStageRef.current = 5; say("continuePrompt");
+      } else {
+        setAvatarState("listening");
+        setAgentStatus(liveAcknowledgement(st.answer, st.language));
+      }
+    }, 1000);
+    return () => clearInterval(tick);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen]);
+
   function askQuestion(index, qs) {
     const q = qs[index]; if (!q) return;
+    questionStartRef.current = Date.now(); hindiThisQuestionRef.current = false;
+    lastActivityRef.current = Date.now(); promptStageRef.current = 0; interruptRef.current = false;
+    phaseRef.current = "asking"; setAgentStatus(language === "Hindi" ? "प्रश्न पूछा जा रहा है" : "Asking the question");
     const spoken = localizeQuestion(q.text, language);
     setTranscript((t) => [...t, { who: "Interviewer", text: spoken }]);
-    speak(spoken, language, null, setAvatarState);
+    speak(spoken, language, () => { phaseRef.current = "answering"; lastActivityRef.current = Date.now(); }, setAvatarState);
   }
 
   async function startInterview() {
@@ -211,7 +272,7 @@ export default function App() {
     setTimeout(async () => {
       await startCamera();
       document.documentElement.requestFullscreen?.().catch(() => {});
-      const greet = greetingFor(language, mode, parsed.name.split(" ")[0]);
+      const greet = greetingFor(language, mode, (candidate.fullName || parsed.name).split(" ")[0]);
       setTranscript([{ who: "Interviewer", text: greet }]);
       speak(greet, language, () => askQuestion(0, qs), setAvatarState);
     }, 350);
@@ -227,7 +288,7 @@ export default function App() {
     r.onresult = (e) => {
       let finalText = "";
       for (const res of e.results) if (res.isFinal) finalText += res[0].transcript + " ";
-      if (finalText) setAnswer((a) => (a + " " + finalText).trim());
+      if (finalText) { lastActivityRef.current = Date.now(); setAnswer((a) => (a + " " + finalText).trim()); }
     };
     r.onend = () => setListening(false);
     r.onerror = () => setListening(false);
@@ -238,7 +299,7 @@ export default function App() {
     const q = questions[qi]; if (!q) return;
     const text = answer.trim();
     if (language === "English" && detectHindi(text)) {
-      const n = hindiWarnings + 1; setHindiWarnings(n);
+      const n = hindiWarnings + 1; setHindiWarnings(n); hindiThisQuestionRef.current = true;
       logEvent("Hindi response detected", `Candidate responded in Hindi during an English interview (occurrence ${n}).`, 2);
       setTranscript((t) => [...t, { who: "Candidate", text: text || "(no answer)" }, { who: "Interviewer", text: HINDI_INSTRUCTION }]);
       setAnswer(""); setAvatarState("speaking");
@@ -247,11 +308,17 @@ export default function App() {
     }
     recogRef.current?.stop(); setListening(false);
     const scored = scoreAnswer(text, q);
-    const record = { question: localizeQuestion(q.text, language), topic: q.topic, answer: text, ...scored };
+    const record = { question: localizeQuestion(q.text, language), topic: q.topic, answer: text, keywords: q.keywords || [],
+      responseSeconds: Math.round((Date.now() - questionStartRef.current) / 1000),
+      hindiUsed: hindiThisQuestionRef.current, ...scored };
     const nextResults = [...results, record]; setResults(nextResults);
     setTranscript((t) => [...t, { who: "Candidate", text: text || "(no answer)" }]);
-    setAnswer(""); setAvatarState("thinking");
-    const reaction = reactionForLanguage(language, scored.score, mode, text);
+    setAnswer(""); setAvatarState("thinking"); phaseRef.current = "thinking"; setAgentStatus(language === "Hindi" ? "उत्तर पर विचार किया जा रहा है" : "Considering your answer");
+    let reaction = reactionForLanguage(language, scored.score, mode, text);
+    if (nervousnessLevel(nextResults) >= 4 && !supportiveRef.current) {
+      supportiveRef.current = true;
+      reaction = `${agentPrompt(language, "supportive")} ${reaction}`;
+    }
     const follow = followUpFor(text, q);
     setTimeout(() => {
       setTranscript((t) => [...t, { who: "Interviewer", text: reaction }]);
@@ -270,10 +337,12 @@ export default function App() {
     if (!res.length) return;
     const overall = Math.round(res.reduce((a, r) => a + r.score, 0) / res.length);
     const passed = overall >= 55 && stateRef.current.integrity >= 60;
-    speak(closingFor(language, mode, passed), language, null, setAvatarState);
+    phaseRef.current = "closing"; setAgentStatus(language === "Hindi" ? "साक्षात्कार समाप्त किया जा रहा है" : "Concluding the interview"); speak(closingFor(language, mode, passed), language, null, setAvatarState);
     streamRef.current?.getTracks().forEach((t) => t.stop());
     document.exitFullscreen?.().catch(() => {});
-    const entry = { date: new Date().toLocaleString(), role, language, mode, overall, passed, integrity: stateRef.current.integrity };
+    const entry = { date: new Date().toLocaleString(), role, language, mode, overall, passed,
+      integrity: stateRef.current.integrity, candidate, results: res,
+      events: stateRef.current.events, hindiWarnings: stateRef.current.hindiWarnings };
     const hist = [entry, ...history].slice(0, 20); setHistory(hist);
     localStorage.setItem("interviewai-history", JSON.stringify(hist));
     setScreen("report");
@@ -287,7 +356,7 @@ export default function App() {
   function downloadReport() {
     const lines = [
       "InterviewAI — Formal Interview Performance Report", "",
-      `Candidate: ${resume?.name || "Candidate"}`, `Role: ${role}`, `Interview language: ${language}`,
+      `Candidate: ${candidate.fullName || resume?.name || "Candidate"}`, `Role: ${role}`, `Interview language: ${language}`,
       `Interviewer mode: ${mode}`, `Date: ${new Date().toLocaleString()}`, "",
       `Overall score: ${overall}/100`, `Result: ${passed ? "PASS" : "FAIL"}`,
       `Integrity score: ${integrity}/100`, `Hindi-response warnings: ${hindiWarnings}`, "",
@@ -301,7 +370,28 @@ export default function App() {
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "InterviewAI-Report.txt"; a.click();
   }
 
-  if (screen === "setup") return (
+  function validateDetails() {
+    const e = {};
+    if (!candidate.fullName.trim() || candidate.fullName.trim().split(/\s+/).length < 2) e.fullName = "Please enter your full name (first and last name).";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(candidate.email.trim())) e.email = "Please enter a valid email address.";
+    const digits = candidate.phone.replace(/\D/g, "");
+    if (digits.length < 10 || digits.length > 13) e.phone = "Please enter a valid phone number with at least 10 digits.";
+    if (!candidate.college.trim()) e.college = "Please enter your college or institution.";
+    if (!candidate.degree.trim()) e.degree = "Please enter your degree or course.";
+    const yr = parseInt(candidate.graduationYear, 10);
+    if (!yr || yr < 1990 || yr > 2040) e.graduationYear = "Please enter a valid graduation year.";
+    if (!resumeText.trim()) e.resume = "Please upload your resume or paste the resume text.";
+    setFormErrors(e);
+    return Object.keys(e).length === 0;
+  }
+  function proceedToConfig() {
+    if (!validateDetails()) { setNotice("Please complete the candidate details correctly before proceeding."); return; }
+    setNotice(""); setRole(candidate.targetRole); setScreen("config");
+  }
+  function openReview(session) { setReviewSession(session); setScreen("review"); }
+  const currentSession = { date: new Date().toLocaleString(), role, language, mode, overall, passed, integrity, candidate, results, events, hindiWarnings };
+
+  if (screen === "details") return (
     <main className="page">
       <header className="hero">
         <div className="brand">InterviewAI</div>
@@ -316,18 +406,71 @@ export default function App() {
         </div>
       </header>
       <section className="card">
-        <h2><span className="step">1</span>Candidate Resume</h2>
+        <h2><span className="step">1</span>Candidate Details</h2>
+        <p className="formIntro">Please provide your formal details before the interview. Your name will be used by the interviewer and shown on your report.</p>
+        <div className="formGrid">
+          <label>Full name *
+            <input type="text" placeholder="e.g. Pururaj Chauhan" value={candidate.fullName}
+              onChange={(e) => setCandidate({ ...candidate, fullName: e.target.value })} />
+            {formErrors.fullName && <span className="fieldError">{formErrors.fullName}</span>}</label>
+          <label>Email address *
+            <input type="email" placeholder="e.g. name@example.com" value={candidate.email}
+              onChange={(e) => setCandidate({ ...candidate, email: e.target.value })} />
+            {formErrors.email && <span className="fieldError">{formErrors.email}</span>}</label>
+          <label>Phone number *
+            <input type="tel" placeholder="e.g. 9876543210" value={candidate.phone}
+              onChange={(e) => setCandidate({ ...candidate, phone: e.target.value })} />
+            {formErrors.phone && <span className="fieldError">{formErrors.phone}</span>}</label>
+          <label>College / Institution *
+            <input type="text" placeholder="e.g. Noida Institute of Engineering and Technology" value={candidate.college}
+              onChange={(e) => setCandidate({ ...candidate, college: e.target.value })} />
+            {formErrors.college && <span className="fieldError">{formErrors.college}</span>}</label>
+          <label>Degree / Course *
+            <input type="text" placeholder="e.g. B.Tech CSE (Data Science)" value={candidate.degree}
+              onChange={(e) => setCandidate({ ...candidate, degree: e.target.value })} />
+            {formErrors.degree && <span className="fieldError">{formErrors.degree}</span>}</label>
+          <label>Graduation year *
+            <input type="number" placeholder="e.g. 2028" value={candidate.graduationYear}
+              onChange={(e) => setCandidate({ ...candidate, graduationYear: e.target.value })} />
+            {formErrors.graduationYear && <span className="fieldError">{formErrors.graduationYear}</span>}</label>
+          <label>Target role *
+            <select value={candidate.targetRole} onChange={(e) => setCandidate({ ...candidate, targetRole: e.target.value })}>
+              {ROLES.map((r) => <option key={r}>{r}</option>)}
+            </select></label>
+        </div>
+      </section>
+      <section className="card">
+        <h2><span className="step">2</span>Candidate Resume</h2>
         <input type="file" accept=".pdf,.txt" onChange={(e) => onResumeFile(e.target.files[0])} />
         <textarea rows={7} placeholder="Or paste your resume text here." value={resumeText}
           onChange={(e) => { setResumeText(e.target.value); setResume(parseResume(e.target.value)); }} />
+        {formErrors.resume && <p className="fieldError">{formErrors.resume}</p>}
         <button className="ghost" onClick={() => { setResumeText(SAMPLE_RESUME); setResume(parseResume(SAMPLE_RESUME)); }}>Use sample resume</button>
-        {resume && <div className="parsed"><strong>Detected candidate:</strong> {resume.name}<br/>
-          <strong>Skills detected:</strong>
+        {resume && resumeText && <div className="parsed"><strong>Skills detected:</strong>
           {resume.skills.length ? <span className="chips">{resume.skills.map((sk) => <span className="chip" key={sk}>{sk}</span>)}</span> : " None detected"}
           <strong>Projects:</strong> {resume.projects.join(" | ") || "None detected"}</div>}
+        {notice && <p className="notice">{notice}</p>}
+        <button className="primary beginBtn" onClick={proceedToConfig}>Continue to Interview Configuration</button>
       </section>
+      {history.length > 0 && <section className="card"><h2>Previous Interviews</h2>
+        <div className="tableWrap"><table><thead><tr><th>Date</th><th>Candidate</th><th>Role</th><th>Language</th><th>Score</th><th>Result</th><th>Review</th></tr></thead>
+        <tbody>{history.map((h, i) => <tr key={i}><td>{h.date}</td><td>{h.candidate?.fullName || "-"}</td><td>{h.role}</td><td>{h.language}</td><td>{h.overall}/100</td>
+          <td><span className={`pill ${h.passed ? "pass" : "fail"}`}>{h.passed ? "PASS" : "FAIL"}</span></td>
+          <td>{h.results?.length ? <button className="smallBtn" onClick={() => openReview(h)}>Review</button> : <span className="scoreMeta">Not available</span>}</td></tr>)}</tbody></table></div>
+      </section>}
+      <footer>InterviewAI — a student portfolio project by Pururaj Chauhan. All processing takes place in your browser.</footer>
+    </main>
+  );
+
+  if (screen === "config") return (
+    <main className="page">
+      <header className="hero">
+        <div className="brand">InterviewAI</div>
+        <h1>Interview <span className="gradText">Configuration</span></h1>
+        <p>Welcome, {candidate.fullName}. Please configure your interview below. The interviewer will address you by name and ask questions based on your resume.</p>
+      </header>
       <section className="card grid">
-        <h2 className="full"><span className="step">2</span>Interview Configuration</h2>
+        <h2 className="full"><span className="step">3</span>Interview Settings</h2>
         <label>Interview language<select value={language} onChange={(e) => setLanguage(e.target.value)}>{LANGUAGES.map((l) => <option key={l}>{l}</option>)}</select></label>
         <label>Role<select value={role} onChange={(e) => setRole(e.target.value)}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select></label>
         <label>Difficulty<select value={difficulty} onChange={(e) => setDifficulty(e.target.value)}>{["Beginner","Intermediate","Advanced"].map((d) => <option key={d}>{d}</option>)}</select></label>
@@ -336,20 +479,19 @@ export default function App() {
         <label>Number of questions<select value={count} onChange={(e) => setCount(+e.target.value)}>{[5,8,10,15,20].map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
       </section>
       <section className="card">
-        <h2><span className="step">3</span>Instructions</h2>
+        <h2><span className="step">4</span>Instructions</h2>
         <ul className="instructions">
           <li>Please remain seated in front of the camera for the duration of the interview.</li>
           <li>Please do not switch tabs or exit fullscreen mode. Such activity is recorded in the integrity report.</li>
           <li>The interview will be conducted in {language}. {language === "English" ? "Responses in Hindi will be corrected and recorded." : "Please respond in Hindi."}</li>
-          <li>You may answer by voice or by typing. A formal performance report will be generated at the conclusion.</li>
+          <li>You may answer by voice or by typing. A formal performance report and a detailed interview review will be generated at the conclusion.</li>
         </ul>
         {notice && <p className="notice">{notice}</p>}
+        <div className="actions">
+          <button className="ghost" onClick={() => setScreen("details")}>Back to Candidate Details</button>
+        </div>
         <button className="primary beginBtn" onClick={startInterview}>Begin Interview</button>
       </section>
-      {history.length > 0 && <section className="card"><h2>Previous Interviews</h2>
-        <table><thead><tr><th>Date</th><th>Role</th><th>Language</th><th>Score</th><th>Result</th></tr></thead>
-        <tbody>{history.map((h, i) => <tr key={i}><td>{h.date}</td><td>{h.role}</td><td>{h.language}</td><td>{h.overall}/100</td><td><span className={`pill ${h.passed ? "pass" : "fail"}`}>{h.passed ? "PASS" : "FAIL"}</span></td></tr>)}</tbody></table>
-      </section>}
       <footer>InterviewAI — a student portfolio project by Pururaj Chauhan. All processing takes place in your browser.</footer>
     </main>
   );
@@ -365,13 +507,14 @@ export default function App() {
       <div className="progressLabel"><span>Interview progress</span><span>{questions.length ? Math.round((Math.min(qi + 1, questions.length) / questions.length) * 100) : 0}%</span></div>
       <div className="split">
         <section className="panel interviewer"><Avatar state={avatarState} mode={mode}/>
-          <div className="currentQ"><span className="qLabel">Current Question</span>{questions[qi] ? localizeQuestion(questions[qi].text, language) : ""}</div>
+          {agentStatus && <div className="agentStatus"><span className="agentPulse"/>{agentStatus}</div>}
+          <div className="currentQ"><span className="qLabel">Current Question · Suggested time {Math.max(1, Math.round(duration / Math.max(1, count)))} min</span>{questions[qi] ? localizeQuestion(questions[qi].text, language) : ""}</div>
           <div className="namePlate"><span className="recDot"/>AI Interviewer</div>
         </section>
         <section className="panel candidate">
           <video ref={videoRef} autoPlay muted playsInline className="cam"/>
           {!cameraOn && <div className="camFallback">Camera is not active.<br/>The interview will continue without video proctoring.</div>}
-          <div className="namePlate"><span className="recDot"/>{resume?.name || "Candidate"}</div>
+          <div className="namePlate"><span className="recDot"/>{candidate.fullName || resume?.name || "Candidate"}</div>
           <div className="faceStatus">{faceStatus}</div>
           <div className="integrity">
             <div className="integrityHead"><span>Integrity Score</span><span>{integrity}/100</span></div>
@@ -380,7 +523,7 @@ export default function App() {
         </section>
       </div>
       <section className="answerBox">
-        <textarea rows={4} value={answer} onChange={(e) => setAnswer(e.target.value)}
+        <textarea rows={4} value={answer} onChange={(e) => { lastActivityRef.current = Date.now(); setAnswer(e.target.value); }}
           placeholder={language === "Hindi" ? "अपना उत्तर यहाँ लिखिए, या माइक्रोफ़ोन का उपयोग कीजिए।" : "Type your answer here, or use the microphone to answer by voice."}/>
         <div className="actions">
           <button onClick={toggleListening} className={listening ? "danger" : ""}>{listening ? "Stop Recording" : "Answer by Voice"}</button>
@@ -397,6 +540,90 @@ export default function App() {
       </section>
     </main>
   );
+
+  if (screen === "review" && reviewSession) {
+    const sess = reviewSession;
+    const tops = topMistakes(sess.results || [], sess.events || [], sess.language);
+    return (
+    <main className="page">
+      <header className="hero">
+        <div className="brand">InterviewAI</div>
+        <h1>Interview <span className="gradText">Review</span></h1>
+        <p>A detailed review of every mistake made during the interview, with guidance on what a strong answer should include.</p>
+        <div className="metaRow">
+          <span className="meta">Candidate: {sess.candidate?.fullName || "-"}</span>
+          <span className="meta">Role: {sess.role}</span>
+          <span className="meta">Language: {sess.language}</span>
+          <span className="meta">Score: {sess.overall}/100</span>
+          <span className="meta">Result: {sess.passed ? "PASS" : "FAIL"}</span>
+          <span className="meta">Integrity: {sess.integrity}/100</span>
+          <span className="meta">{sess.date}</span>
+        </div>
+      </header>
+
+      <section className="card">
+        <h2>Top Mistakes to Fix First</h2>
+        {tops.length ? (
+          <ol className="topMistakes">
+            {tops.map((t, i) => (
+              <li key={i}><span className="rank">{i + 1}</span>
+                <span className="topText"><strong>{t.type}</strong>
+                <span className="scoreMeta"> — occurred {t.count} time{t.count > 1 ? "s" : ""}</span></span>
+              </li>
+            ))}
+          </ol>
+        ) : <p className="none">No significant mistakes were detected. Maintain this standard.</p>}
+      </section>
+
+      <section className="card">
+        <h2>Question-by-Question Review</h2>
+        {(sess.results || []).map((r, i) => {
+          const a = analyzeAnswer(r, sess.language);
+          return (
+          <div key={i} className="qa reviewQa">
+            <p className="qText"><span className="topicTag">{r.topic}</span><strong>{i + 1}.</strong> {r.question}</p>
+            <div className="scoreRow">
+              <div className="bar"><span className={r.score >= 70 ? "good" : r.score >= 50 ? "mid" : "weak"} style={{ width: `${r.score}%` }}/></div>
+              <span className="scoreNum">{r.score}/100</span>
+            </div>
+            <p className="scoreMeta">Words: {r.words} · Filler words: {r.fillers}{r.responseSeconds ? ` · Time taken: ${r.responseSeconds} seconds` : ""}</p>
+            <div className="answerTranscript"><span className="who">Your Answer</span>{r.answer || "(no answer was given)"}</div>
+            {a.mistakes.length ? (
+              <div className="mistakeBox">
+                <h4>Mistakes Detected</h4>
+                <ul>{a.mistakes.map((m, j) => <li key={j}><strong>{m.type}.</strong> {m.detail}</li>)}</ul>
+              </div>
+            ) : <p className="noMistake">No significant mistakes detected in this answer.</p>}
+            <div className="strongBox">
+              <h4>What a Strong Answer Should Include</h4>
+              <ul>{a.strongAnswer.map((x, j) => <li key={j}>{x}</li>)}</ul>
+            </div>
+            <div className="tipBox">
+              <h4>Improvement Tips</h4>
+              <ul>{a.tips.map((x, j) => <li key={j}>{x}</li>)}</ul>
+            </div>
+          </div>
+          );
+        })}
+      </section>
+
+      <section className="card">
+        <h2>Conduct and Integrity Review</h2>
+        {sess.hindiWarnings > 0 && <p>Hindi was used during an English interview on {sess.hindiWarnings} occasion{sess.hindiWarnings > 1 ? "s" : ""}. The candidate was formally instructed to respond in English.</p>}
+        {sess.events?.length ? sess.events.map((e, i) => (
+          <p key={i} className="eventLine"><span className="eventTime">{e.time}</span> — <strong>{e.type}:</strong> {e.detail}</p>
+        )) : <p className="none">No integrity events were recorded. The candidate remained present and attentive throughout.</p>}
+      </section>
+
+      <div className="actions reportActions">
+        <button className="primary" onClick={() => setScreen("details")}>Practise Again</button>
+        <button onClick={() => setScreen(results.length ? "report" : "details")}>Back</button>
+      </div>
+      <footer>Review generated by an automated practice system. Mistake detection is indicative and based on answer structure, keywords and recorded conduct events.</footer>
+    </main>
+    );
+  }
+
 
   return (
     <main className="page">
@@ -421,6 +648,7 @@ export default function App() {
         <div className="verdictText">{passed ? "PASS" : "FAIL"}</div>
         <p>{passed ? "The candidate has met the required standard for this practice interview." : "The candidate has not yet met the required standard. Please review the feedback below and practise again."}</p>
         <div className="metaRow">
+          <span className="meta">Candidate: {candidate.fullName || resume?.name || "-"}</span>
           <span className="meta">Role: {role}</span>
           <span className="meta">Language: {language}</span>
           <span className="meta">Mode: {mode}</span>
@@ -452,8 +680,9 @@ export default function App() {
         {events.length ? events.map((e, i) => <p key={i}>{e.time} — {e.type}: {e.detail}</p>) : <p>No integrity events were recorded during this interview.</p>}
       </section>
       <div className="actions reportActions">
-        <button className="primary" onClick={downloadReport}>Download Report</button>
-        <button onClick={() => setScreen("setup")}>New Interview</button>
+        <button className="primary" onClick={() => openReview(currentSession)}>Interview Review — See Your Mistakes</button>
+        <button onClick={downloadReport}>Download Report</button>
+        <button onClick={() => setScreen("details")}>New Interview</button>
       </div>
       <footer>Scores are generated by an automated practice system and are indicative only.</footer>
     </main>
