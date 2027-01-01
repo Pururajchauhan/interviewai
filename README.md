@@ -6,7 +6,7 @@ The application runs entirely in the browser. It requires no paid services, no A
 
 ## Features
 
-- **Formal candidate registration.** The interview does not open directly. The candidate first provides formal details — full name, email, phone number, college or institution, degree or course, graduation year, and target role — with validation, together with the resume. The candidate's name is used by the interviewer and shown on the report and review.
+- **Formal candidate registration.** The interview does not open directly. The candidate first provides formal details — full name, email, phone number, college or institution, degree or course, and graduation year — with validation, together with the resume. The interview role is selected later, during interview configuration. The candidate's name is used by the interviewer and shown on the report and review.
 - **Resume-based questions.** Upload a PDF or text resume, or paste the resume text. The system extracts the candidate's name, skills, and projects in the browser using pdf.js, and asks questions about them.
 - **Configurable interview.** Select the interview language (English or Hindi), role (Data Analyst, Data Science, Web Development, Human Resources / General), difficulty, duration (5, 15, 30, or 60 minutes), number of questions, and interviewer mode (Friendly, Professional, or Strict).
 - **Animated AI interviewer.** A formally presented interviewer avatar with speaking, listening, and thinking expressions, blinking, and nodding. The interviewer greets the candidate, reacts to each answer, asks follow-up questions based on what the candidate said, and closes the interview professionally.
