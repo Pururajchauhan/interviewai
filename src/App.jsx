@@ -101,7 +101,7 @@ const FEATURES = [
 
 export default function App() {
   const [screen, setScreen] = useState("details");
-  const [candidate, setCandidate] = useState({ fullName: "", email: "", phone: "", college: "", degree: "", graduationYear: "", targetRole: "Data Analyst" });
+  const [candidate, setCandidate] = useState({ fullName: "", email: "", phone: "", college: "", degree: "", graduationYear: "" });
   const [formErrors, setFormErrors] = useState({});
   const [reviewSession, setReviewSession] = useState(null);
   const [resumeText, setResumeText] = useState("");
@@ -386,7 +386,7 @@ export default function App() {
   }
   function proceedToConfig() {
     if (!validateDetails()) { setNotice("Please complete the candidate details correctly before proceeding."); return; }
-    setNotice(""); setRole(candidate.targetRole); setScreen("config");
+    setNotice(""); setScreen("config");
   }
   function openReview(session) { setReviewSession(session); setScreen("review"); }
   const currentSession = { date: new Date().toLocaleString(), role, language, mode, overall, passed, integrity, candidate, results, events, hindiWarnings };
@@ -433,10 +433,6 @@ export default function App() {
             <input type="number" placeholder="e.g. 2028" value={candidate.graduationYear}
               onChange={(e) => setCandidate({ ...candidate, graduationYear: e.target.value })} />
             {formErrors.graduationYear && <span className="fieldError">{formErrors.graduationYear}</span>}</label>
-          <label>Target role *
-            <select value={candidate.targetRole} onChange={(e) => setCandidate({ ...candidate, targetRole: e.target.value })}>
-              {ROLES.map((r) => <option key={r}>{r}</option>)}
-            </select></label>
         </div>
       </section>
       <section className="card">
