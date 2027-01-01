@@ -1,14 +1,15 @@
 # InterviewAI — Live AI Interview Practice
 
-InterviewAI is a formal, browser-based interview practice platform. An animated AI interviewer conducts a live interview on screen, in the manner of a video call. Questions are generated from the candidate's uploaded resume together with a curated question bank for the selected role. The candidate answers by voice or by typing, the camera monitors presence and conduct, and at the conclusion the system produces a formal performance report with a pass or fail result.
+InterviewAI is a formal, browser-based interview practice platform. An animated AI interviewer conducts a live interview on screen, in the manner of a video call. Questions are generated from the candidate's uploaded resume together with a curated question bank for the interview focus automatically detected from the resume. The candidate answers by voice or by typing, the camera monitors presence and conduct, and at the conclusion the system produces a formal performance report with a pass or fail result.
 
 The application runs entirely in the browser. It requires no paid services, no API keys, and no backend server.
 
 ## Features
 
-- **Formal candidate registration.** The interview does not open directly. The candidate first provides formal details — full name, email, phone number, college or institution, degree or course, and graduation year — with validation, together with the resume. The interview role is selected later, during interview configuration. The candidate's name is used by the interviewer and shown on the report and review.
+- **Formal candidate registration.** The interview does not open directly. The candidate first provides formal details — full name, email, phone number, college or institution, degree or course, and graduation year — with validation, together with the resume. There is no manual role selection anywhere: the system detects the interview focus from the resume automatically. The candidate's name is used by the interviewer and shown on the report and review.
 - **Resume-based questions.** Upload a PDF or text resume, or paste the resume text. The system extracts the candidate's name, skills, and projects in the browser using pdf.js, and asks questions about them.
-- **Configurable interview.** Select the interview language (English or Hindi), role (Data Analyst, Data Science, Web Development, Human Resources / General), difficulty, duration (5, 15, 30, or 60 minutes), number of questions, and interviewer mode (Friendly, Professional, or Strict).
+- **Automatic interview focus.** The system analyses the resume's skills, projects, education and experience signals and detects the interview focus itself — Data Analyst, Data Science, Web Development, or General — displaying it formally on the configuration screen with the signals it found. No manual role selection is required.
+- **Configurable interview.** Select the interview language (English or Hindi), difficulty, duration (5, 15, 30, or 60 minutes), number of questions, and interviewer mode (Friendly, Professional, or Strict).
 - **Animated AI interviewer.** A formally presented interviewer avatar with speaking, listening, and thinking expressions, blinking, and nodding. The interviewer greets the candidate, reacts to each answer, asks follow-up questions based on what the candidate said, and closes the interview professionally.
 - **Conversational agent behaviour.** The interviewer behaves as an aware agent rather than a question machine: it waits patiently during silence, gently prompts ("Please take your time", "Would you like me to repeat the question?"), distinguishes a mid-answer pause from a finished answer, acknowledges the answer as it develops, politely interrupts answers that run far beyond the per-question time budget, detects nervousness signals (repeated very short answers, heavy filler use) and adopts a supportive tone, and manages time against the configured duration. Avatar expressions match each state: speaking, listening attentively, waiting patiently, and thinking.
 - **Voice interaction.** Questions are spoken using the Web Speech API (text-to-speech). Answers may be given by voice using speech recognition (en-IN for English, hi-IN for Hindi), with a typed-answer option always available.
@@ -21,8 +22,8 @@ The application runs entirely in the browser. It requires no paid services, no A
 ## How It Works
 
 1. **Candidate details.** The candidate enters formal details and uploads a resume. Details are validated before proceeding. Resume parsing happens locally; no data leaves the browser.
-2. **Configuration.** The candidate selects the interview language, role, difficulty, duration, number of questions, and interviewer mode, and reads the formal instructions.
-3. **Question generation.** The engine combines an introduction question, questions about the candidate's projects and skills, role-specific questions from the question bank, and a closing question. Difficulty adds an advanced problem-solving question.
+2. **Configuration.** The system displays the interview focus detected from the resume. The candidate selects the interview language, difficulty, duration, number of questions, and interviewer mode, and reads the formal instructions.
+3. **Question generation.** The engine combines an introduction question, questions about the candidate's projects and skills, focus-specific questions from the detected focus area's question bank, and a closing question. Difficulty adds an advanced problem-solving question.
 4. **Live interview.** The interviewer speaks each question. After each answer, the engine scores the answer, selects a reaction appropriate to the interviewer mode and answer quality, and may insert an adaptive follow-up question — for example, probing a tool the candidate mentioned, or requesting a concrete example after a brief answer.
 5. **Proctoring.** During the interview, the system monitors face presence (using the browser's FaceDetector API where available), tab visibility, and fullscreen state. Each event reduces the integrity score and is logged with a timestamp.
 6. **Result and review.** The overall score is the mean of the per-answer scores. The candidate passes with an overall score of at least 55 and an integrity score of at least 60. The interview review then analyses every answer for specific mistakes and improvement guidance.
@@ -73,7 +74,7 @@ Candidates often have no structured way to practise a realistic interview. Inter
 It keeps the project free to host, protects candidate privacy because the resume never leaves the device, and removes the need for API keys or a backend.
 
 **How are questions generated from the resume?**
-The resume text is extracted with pdf.js, then matched against a skills dictionary and project lines. Those skills and projects become interview questions, combined with a role-based question bank.
+The resume text is extracted with pdf.js, then matched against a skills dictionary and project lines. Those skills and projects become interview questions, combined with the question bank for the focus area detected from the resume (weighted signals from skills, projects, education and experience; for example Python, SQL and Power BI indicate Data Analyst, machine learning and BERT indicate Data Science, and React and Node indicate Web Development).
 
 **How does the interviewer react like a real interviewer?**
 Each answer is scored immediately. The reaction depends on the score, the answer length, and the selected mode. Follow-up questions are inserted when the candidate mentions a tool or gives a brief answer.
