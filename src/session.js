@@ -71,6 +71,7 @@ export function serializeSession(state) {
     integrity: Math.min(100, Math.max(0, num(state.integrity, 100))),
     hindiWarnings: Math.max(0, Math.floor(num(state.hindiWarnings, 0))),
     reviewSession: isObj(state.reviewSession) ? state.reviewSession : null,
+    terminatedReason: str(state.terminatedReason),
   };
 }
 
