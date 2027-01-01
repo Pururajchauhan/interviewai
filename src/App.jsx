@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { MODES, LANGUAGES, parseResume, detectInterviewFocus, buildQuestions, scoreAnswer, followUpFor, greetingFor, reactionForLanguage, closingFor, localizeQuestion, detectHindi, HINDI_INSTRUCTION, analyzeAnswer, topMistakes, agentPrompt, liveAcknowledgement, nervousnessLevel } from "./engine.js";
+import { SESSION_KEY, serializeSession, parseSavedSession, isResumable, restoreResume, micErrorGuidance, micUnsupportedGuidance, micStatusLabel } from "./session.js";
 
 const SAMPLE_RESUME = `Pururaj Chauhan
 B.Tech Computer Science and Engineering (Data Science), graduating 2028
@@ -126,10 +127,22 @@ export default function App() {
   const [hindiWarnings, setHindiWarnings] = useState(0);
   const [history, setHistory] = useState(() => { try { return JSON.parse(localStorage.getItem("interviewai-history") || "[]"); } catch { return []; } });
   const [notice, setNotice] = useState("");
+  const [micStatus, setMicStatus] = useState("unknown");
+  const [micGuidance, setMicGuidance] = useState("");
+  const [deviceTesting, setDeviceTesting] = useState(false);
+  const [finished, setFinished] = useState(false);
+  // A saved session from before a refresh. While this prompt is pending we do
+  // not overwrite the saved data with the fresh initial state.
+  const [pendingSaved, setPendingSaved] = useState(() => {
+    try { return parseSavedSession(localStorage.getItem(SESSION_KEY)); } catch { return null; }
+  });
   const detected = detectInterviewFocus(resume || parseResume(resumeText || ""));
   const [agentStatus, setAgentStatus] = useState("");
-  const videoRef = useRef(null); const streamRef = useRef(null); const recogRef = useRef(null);
+  const videoRef = useRef(null); const previewRef = useRef(null); const streamRef = useRef(null); const recogRef = useRef(null);
+  const answerRef = useRef(null);
   const stateRef = useRef({}); stateRef.current = { screen, qi, questions, results, integrity, events, hindiWarnings, answer, avatarState, language, duration, count };
+  const saveRef = useRef(null);
+  saveRef.current = { screen, completed: finished, candidate, resumeText, resume, difficulty, duration, count, mode, language, questions, qi, answer, transcript, results, secondsLeft, events, integrity, hindiWarnings, reviewSession };
   const penaltyRef = useRef({});
   const questionStartRef = useRef(Date.now());
   const hindiThisQuestionRef = useRef(false);
@@ -146,6 +159,77 @@ export default function App() {
     setEvents((e) => [...e, { time: new Date().toLocaleTimeString(), type, detail }]);
     if (penalty) setIntegrity((v) => Math.max(0, v - penalty));
   };
+
+  // ---------- Session persistence (survives refresh) ----------
+  const persistSession = () => {
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify(serializeSession(saveRef.current))); } catch { /* storage unavailable */ }
+  };
+  useEffect(() => {
+    if (pendingSaved) return; // never overwrite a saved session before the candidate decides
+    const t = setTimeout(persistSession, 400);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen, finished, candidate, resumeText, resume, difficulty, duration, count, mode, language,
+      questions, qi, answer, transcript, results, events, integrity, hindiWarnings, reviewSession, pendingSaved]);
+  useEffect(() => {
+    // Timer changes every second; save on an interval so the remaining time
+    // is never more than a few seconds stale after a refresh.
+    const iv = setInterval(() => { if (!pendingSaved) persistSession(); }, 3000);
+    const onUnload = () => { if (!pendingSaved) persistSession(); };
+    window.addEventListener("beforeunload", onUnload);
+    return () => { clearInterval(iv); window.removeEventListener("beforeunload", onUnload); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingSaved]);
+
+  function applySaved(s) {
+    setCandidate(s.candidate); setResumeText(s.resumeText); setResume(restoreResume(s));
+    setDifficulty(s.difficulty); setDuration(s.duration); setCount(s.count);
+    setMode(s.mode); setLanguage(s.language);
+    setQuestions(s.questions); setQi(s.qi); setAnswer(s.answer);
+    setTranscript(s.transcript); setResults(s.results); setSecondsLeft(s.secondsLeft);
+    setEvents(s.events); setIntegrity(s.integrity); setHindiWarnings(s.hindiWarnings);
+    setReviewSession(s.reviewSession); setFinished(Boolean(s.completed));
+    setFormErrors({}); setNotice("");
+  }
+
+  async function resumeSavedInterview() {
+    const s = pendingSaved; if (!s) return;
+    applySaved(s); setPendingSaved(null);
+    if (s.completed) { setScreen(s.screen === "review" && s.reviewSession ? "review" : "report"); return; }
+    if (s.screen === "interview" && s.questions.length) {
+      setScreen("interview");
+      setNotice("Your previous session has been restored. The interview will continue from where you left off.");
+      setTimeout(async () => {
+        await ensureDevices();
+        document.documentElement.requestFullscreen?.().catch(() => {});
+        const q = s.questions[s.qi];
+        if (q) {
+          questionStartRef.current = Date.now(); lastActivityRef.current = Date.now();
+          promptStageRef.current = 0; interruptRef.current = false; phaseRef.current = "asking";
+          const spoken = localizeQuestion(q.text, s.language);
+          setTranscript((t) => [...t, { who: "Interviewer", text: spoken }]);
+          speak(spoken, s.language, () => { phaseRef.current = "answering"; lastActivityRef.current = Date.now(); }, setAvatarState);
+        }
+      }, 350);
+    } else {
+      setScreen(s.screen === "config" ? "config" : "details");
+    }
+  }
+
+  function startOver() {
+    try { localStorage.removeItem(SESSION_KEY); } catch { /* ignore */ }
+    setPendingSaved(null);
+    streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null;
+    recogRef.current?.stop(); setListening(false);
+    setScreen("details"); setFinished(false);
+    setCandidate({ fullName: "", email: "", phone: "", college: "", degree: "", graduationYear: "" });
+    setResumeText(""); setResume(null); setQuestions([]); setQi(0); setAnswer("");
+    setTranscript([]); setResults([]); setEvents([]); setIntegrity(100); setHindiWarnings(0);
+    setSecondsLeft(0); setReviewSession(null); setFormErrors({}); setNotice(""); setMicGuidance("");
+    setCameraOn(false); setFaceStatus("Camera not started");
+    setAvatarState("idle"); setAgentStatus(""); phaseRef.current = "idle";
+    supportiveRef.current = false;
+  }
 
   async function onResumeFile(file) {
     if (!file) return;
@@ -169,14 +253,102 @@ export default function App() {
     } catch { setNotice("The resume could not be read. Please paste the resume text instead."); }
   }
 
-  async function startCamera() {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-      streamRef.current = stream;
-      if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play().catch(() => {}); }
-      setCameraOn(true); setFaceStatus("Camera active. Face monitoring in progress.");
-    } catch { setCameraOn(false); setFaceStatus("Camera access was not granted. The interview will continue without video proctoring."); logEvent("Camera unavailable", "Candidate did not grant camera access.", 5); }
+  // ---------- Camera and microphone (requested together, before the interview) ----------
+  const speechSupported = typeof window !== "undefined" && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+
+  function attachStream() {
+    const stream = streamRef.current; if (!stream) return;
+    [previewRef.current, videoRef.current].forEach((v) => {
+      if (v && v.srcObject !== stream) { v.srcObject = stream; v.play?.().catch(() => {}); }
+    });
   }
+  useEffect(() => { attachStream(); });
+
+  // Ask for camera and microphone together, during setup, so permission is
+  // settled before the interview begins. A live stream is reused and a
+  // blocked permission is never re-requested automatically.
+  async function ensureDevices() {
+    const existing = streamRef.current;
+    if (existing && existing.getTracks().some((t) => t.readyState === "live")) {
+      attachStream(); setCameraOn(existing.getVideoTracks().length > 0);
+      return existing;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraOn(false);
+      setFaceStatus("Camera is not available in this browser. The interview will continue without video proctoring.");
+      const g = micUnsupportedGuidance(); setMicStatus(g.status); setMicGuidance(g.message);
+      return null;
+    }
+    setMicStatus((s) => (s === "granted" ? s : "checking"));
+    const attempts = [{ video: true, audio: true }, { video: true, audio: false }, { video: false, audio: true }];
+    let lastError = null;
+    for (const constraints of attempts) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        streamRef.current = stream; attachStream();
+        const hasVideo = stream.getVideoTracks().length > 0;
+        const hasAudio = stream.getAudioTracks().length > 0;
+        setCameraOn(hasVideo);
+        setFaceStatus(hasVideo
+          ? "Camera active. Face monitoring in progress."
+          : "Camera access was not granted. The interview will continue without video proctoring.");
+        if (hasAudio) {
+          // Permission is now granted for this site; release the microphone
+          // track so the recording indicator stays off until voice answers.
+          stream.getAudioTracks().forEach((t) => t.stop());
+          if (speechSupported) { setMicStatus("granted"); setMicGuidance(""); }
+          else { const g = micUnsupportedGuidance(); setMicStatus(g.status); setMicGuidance(g.message); }
+        } else if (speechSupported) {
+          const g = micErrorGuidance(lastError || "NotFoundError");
+          setMicStatus(g.status); setMicGuidance(g.message);
+        }
+        return stream;
+      } catch (err) {
+        lastError = err;
+        // A permission block (including the Android overlay block) will not
+        // change by asking again with different constraints; stop here.
+        if (err?.name === "NotAllowedError" || err?.name === "SecurityError") break;
+      }
+    }
+    setCameraOn(false);
+    setFaceStatus("Camera access was not granted. The interview will continue without video proctoring.");
+    if (speechSupported) {
+      const g = micErrorGuidance(lastError);
+      setMicStatus(g.status); setMicGuidance(g.message);
+    } else {
+      const g = micUnsupportedGuidance(); setMicStatus(g.status); setMicGuidance(g.message);
+    }
+    return null;
+  }
+
+  async function testDevices() {
+    if (deviceTesting) return;
+    setDeviceTesting(true); setMicGuidance("");
+    // Explicit candidate action: release any old stream so permission is
+    // genuinely re-checked after the candidate fixes browser settings.
+    streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null;
+    setMicStatus("checking");
+    await ensureDevices();
+    setDeviceTesting(false);
+  }
+
+  // Show the current permission state on the setup screen without prompting.
+  useEffect(() => {
+    if (screen !== "config" || !navigator.permissions?.query) return;
+    let cancelled = false;
+    navigator.permissions.query({ name: "microphone" }).then((p) => {
+      if (cancelled) return;
+      if (!speechSupported) { const g = micUnsupportedGuidance(); setMicStatus(g.status); setMicGuidance(g.message); }
+      else if (p.state === "granted") setMicStatus("granted");
+      else if (p.state === "denied") { const g = micErrorGuidance("not-allowed"); setMicStatus(g.status); setMicGuidance(g.message); }
+      p.onchange = () => {
+        if (p.state === "granted") { setMicStatus("granted"); setMicGuidance(""); }
+        if (p.state === "denied") { const g = micErrorGuidance("not-allowed"); setMicStatus(g.status); setMicGuidance(g.message); }
+      };
+    }).catch(() => { /* permissions API unavailable for microphone */ });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen]);
 
   useEffect(() => {
     if (screen !== "interview") return;
@@ -268,9 +440,9 @@ export default function App() {
     setResume(parsed);
     const qs = buildQuestions({ resume: parsed, difficulty, count });
     setQuestions(qs); setQi(0); setResults([]); setTranscript([]); setEvents([]); setIntegrity(100); setHindiWarnings(0); setAnswer("");
-    setSecondsLeft(duration * 60); setScreen("interview");
+    setSecondsLeft(duration * 60); setFinished(false); setScreen("interview");
     setTimeout(async () => {
-      await startCamera();
+      await ensureDevices();
       document.documentElement.requestFullscreen?.().catch(() => {});
       const greet = greetingFor(language, mode, (candidate.fullName || parsed.name).split(" ")[0]);
       setTranscript([{ who: "Interviewer", text: greet }]);
@@ -280,8 +452,17 @@ export default function App() {
 
   function toggleListening() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { setNotice("Speech recognition is not supported in this browser. Please type your answer."); return; }
+    if (!SR) {
+      const g = micUnsupportedGuidance(); setMicStatus(g.status); setMicGuidance(g.message);
+      answerRef.current?.focus(); return;
+    }
     if (listening) { recogRef.current?.stop(); setListening(false); return; }
+    if (micStatus === "denied" || micStatus === "unavailable" || micStatus === "unsupported") {
+      // Permission is already known to be blocked; do not trigger the
+      // browser prompt again. Show guidance and offer typed answers.
+      if (!micGuidance) setMicGuidance(micErrorGuidance("not-allowed").message);
+      answerRef.current?.focus(); return;
+    }
     const r = new SR();
     r.lang = language === "Hindi" ? "hi-IN" : "en-IN";
     r.interimResults = true; r.continuous = true;
@@ -290,9 +471,21 @@ export default function App() {
       for (const res of e.results) if (res.isFinal) finalText += res[0].transcript + " ";
       if (finalText) { lastActivityRef.current = Date.now(); setAnswer((a) => (a + " " + finalText).trim()); }
     };
+    r.onstart = () => { setMicStatus("granted"); setMicGuidance(""); };
     r.onend = () => setListening(false);
-    r.onerror = () => setListening(false);
-    recogRef.current = r; r.start(); setListening(true); setAvatarState("listening");
+    r.onerror = (e) => {
+      setListening(false);
+      const g = micErrorGuidance(e?.error || "");
+      setMicStatus(g.status);
+      if (g.message) setMicGuidance(g.message);
+      if (g.status === "denied" || g.status === "unavailable") answerRef.current?.focus();
+    };
+    recogRef.current = r;
+    try { r.start(); setListening(true); setAvatarState("listening"); }
+    catch {
+      const g = micErrorGuidance(""); setMicStatus(g.status); setMicGuidance(g.message);
+      answerRef.current?.focus();
+    }
   }
 
   function submitAnswer() {
@@ -333,8 +526,10 @@ export default function App() {
   }
 
   function finishInterview(finalResults) {
+    if (phaseRef.current === "closing") return;
     const res = finalResults || stateRef.current.results;
     if (!res.length) return;
+    setFinished(true);
     const overall = Math.round(res.reduce((a, r) => a + r.score, 0) / res.length);
     const passed = overall >= 55 && stateRef.current.integrity >= 60;
     phaseRef.current = "closing"; setAgentStatus(language === "Hindi" ? "साक्षात्कार समाप्त किया जा रहा है" : "Concluding the interview"); speak(closingFor(language, mode, passed), language, null, setAvatarState);
@@ -388,7 +583,7 @@ export default function App() {
     if (!validateDetails()) { setNotice("Please complete the candidate details correctly before proceeding."); return; }
     setNotice(""); setScreen("config");
   }
-  function openReview(session) { setReviewSession(session); setScreen("review"); }
+  function openReview(session) { setReviewSession(session); setFinished(true); setScreen("review"); }
   const currentSession = { date: new Date().toLocaleString(), focus: detected.focus, language, mode, overall, passed, integrity, candidate, results, events, hindiWarnings };
 
   if (screen === "details") return (
@@ -405,6 +600,22 @@ export default function App() {
           ))}
         </div>
       </header>
+      {pendingSaved && (
+        <section className="card resumeBanner" role="alert">
+          <h2>{pendingSaved.completed ? "Previous Interview Report Available" : "Resume Your Interview"}</h2>
+          <p>
+            {pendingSaved.completed
+              ? "A completed interview report from your previous visit is saved on this device. You may view the report and review, or start over."
+              : `An unfinished interview session${pendingSaved.candidate?.fullName ? ` for ${pendingSaved.candidate.fullName}` : ""} was saved on this device${pendingSaved.screen === "interview" && pendingSaved.questions.length ? ` at question ${Math.min(pendingSaved.qi + 1, pendingSaved.questions.length)} of ${pendingSaved.questions.length}` : ""}. Your details, answers and progress have been preserved.`}
+          </p>
+          <div className="actions">
+            <button className="primary" onClick={resumeSavedInterview}>
+              {pendingSaved.completed ? "View Saved Report" : "Resume Your Interview"}
+            </button>
+            <button className="ghost" onClick={startOver}>Start Over</button>
+          </div>
+        </section>
+      )}
       <section className="card">
         <h2><span className="step">1</span>Candidate Details</h2>
         <p className="formIntro">Please provide your formal details before the interview. Your name will be used by the interviewer and shown on your report.</p>
@@ -479,7 +690,31 @@ export default function App() {
         <label>Number of questions<select value={count} onChange={(e) => setCount(+e.target.value)}>{[5,8,10,15,20].map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
       </section>
       <section className="card">
-        <h2><span className="step">4</span>Instructions</h2>
+        <h2><span className="step">4</span>Camera and Microphone Check</h2>
+        <p className="formIntro">
+          Please test your camera and microphone before the interview begins, so that permission is
+          granted in advance. When the browser asks, please allow both the camera and the microphone.
+          If voice input is unavailable, you may still answer every question by typing.
+        </p>
+        <div className="deviceCheck">
+          <div className="devicePreview">
+            <video ref={previewRef} autoPlay muted playsInline className="cam previewCam" />
+            {!cameraOn && <div className="camFallback">Camera preview will appear here after the test.</div>}
+          </div>
+          <div className="deviceStatus">
+            <p><span className={`statusDot ${cameraOn ? "ok" : "idle"}`} />
+              {cameraOn ? "Camera ready" : "Camera not tested yet"}</p>
+            <p><span className={`statusDot ${micStatus === "granted" ? "ok" : micStatus === "checking" ? "checking" : micStatus === "unknown" ? "idle" : "bad"}`} />
+              {micStatusLabel(micStatus)}</p>
+            <button onClick={testDevices} disabled={deviceTesting}>
+              {deviceTesting ? "Testing…" : "Test Camera and Microphone"}
+            </button>
+          </div>
+        </div>
+        {micGuidance && <p className="notice micNotice">{micGuidance}</p>}
+      </section>
+      <section className="card">
+        <h2><span className="step">5</span>Instructions</h2>
         <ul className="instructions">
           <li>Please remain seated in front of the camera for the duration of the interview.</li>
           <li>Please do not switch tabs or exit fullscreen mode. Such activity is recorded in the integrity report.</li>
@@ -523,7 +758,13 @@ export default function App() {
         </section>
       </div>
       <section className="answerBox">
-        <textarea rows={4} value={answer} onChange={(e) => { lastActivityRef.current = Date.now(); setAnswer(e.target.value); }}
+        <div className="micBar">
+          <span><span className={`statusDot ${micStatus === "granted" ? "ok" : micStatus === "checking" ? "checking" : micStatus === "unknown" ? "idle" : "bad"}`} />
+            {micStatusLabel(micStatus)}</span>
+          <span className="micHint">You may answer by voice, or type your answer below.</span>
+        </div>
+        {micGuidance && <p className="notice micNotice">{micGuidance}</p>}
+        <textarea ref={answerRef} rows={4} value={answer} onChange={(e) => { lastActivityRef.current = Date.now(); setAnswer(e.target.value); }}
           placeholder={language === "Hindi" ? "अपना उत्तर यहाँ लिखिए, या माइक्रोफ़ोन का उपयोग कीजिए।" : "Type your answer here, or use the microphone to answer by voice."}/>
         <div className="actions">
           <button onClick={toggleListening} className={listening ? "danger" : ""}>{listening ? "Stop Recording" : "Answer by Voice"}</button>
@@ -616,7 +857,7 @@ export default function App() {
       </section>
 
       <div className="actions reportActions">
-        <button className="primary" onClick={() => setScreen("details")}>Practise Again</button>
+        <button className="primary" onClick={startOver}>Practise Again</button>
         <button onClick={() => setScreen(results.length ? "report" : "details")}>Back</button>
       </div>
       <footer>Review generated by an automated practice system. Mistake detection is indicative and based on answer structure, keywords and recorded conduct events.</footer>
@@ -682,7 +923,7 @@ export default function App() {
       <div className="actions reportActions">
         <button className="primary" onClick={() => openReview(currentSession)}>Interview Review — See Your Mistakes</button>
         <button onClick={downloadReport}>Download Report</button>
-        <button onClick={() => setScreen("details")}>New Interview</button>
+        <button onClick={startOver}>New Interview</button>
       </div>
       <footer>Scores are generated by an automated practice system and are indicative only.</footer>
     </main>
