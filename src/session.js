@@ -64,13 +64,17 @@ export function serializeSession(state) {
     qi: Math.max(0, Math.floor(num(state.qi, 0))),
     answer: str(state.answer),
     transcript: arr(state.transcript).filter((t) => isObj(t) && typeof t.text === "string")
-      .map((t) => ({ who: t.who === "Candidate" ? "Candidate" : "Interviewer", text: t.text })),
+      .map((t) => ({ who: t.who === "Candidate" ? "Candidate" : "Interviewer", text: t.text }))
+      .slice(-120),
     results: arr(state.results).filter(isObj),
     secondsLeft: Math.max(0, Math.floor(num(state.secondsLeft, 0))),
-    events: arr(state.events).filter(isObj),
+    events: arr(state.events).filter(isObj).slice(-200),
     integrity: Math.min(100, Math.max(0, num(state.integrity, 100))),
     hindiWarnings: Math.max(0, Math.floor(num(state.hindiWarnings, 0))),
-    reviewSession: isObj(state.reviewSession) ? state.reviewSession : null,
+    // Stored slim: results/events/candidate already live at the top level,
+    // so duplicating them only risks exceeding the localStorage quota and
+    // silently losing the whole save. reconstructReviewSession() rebuilds it.
+    reviewSession: isObj(state.reviewSession) ? slimReviewSession(state.reviewSession) : null,
     terminatedReason: str(state.terminatedReason),
   };
 }
@@ -108,6 +112,65 @@ export function isResumable(s) {
 
 export function restoreResume(s) {
   return cleanResume(s?.resume, s?.resumeText || "");
+}
+
+function slimReviewSession(r) {
+  return {
+    date: str(r.date), focus: str(r.focus || r.role), language: str(r.language, "English"),
+    mode: str(r.mode, "Professional"), overall: num(r.overall, 0), passed: Boolean(r.passed),
+    integrity: Math.min(100, Math.max(0, num(r.integrity, 100))),
+    hindiWarnings: Math.max(0, Math.floor(num(r.hindiWarnings, 0))),
+    terminatedReason: str(r.terminatedReason),
+  };
+}
+
+export function reconstructReviewSession(s) {
+  if (!s?.reviewSession) return null;
+  return {
+    ...s.reviewSession,
+    candidate: s.candidate, results: s.results || [], events: s.events || [],
+    integrity: s.integrity, hindiWarnings: s.hindiWarnings,
+    terminatedReason: s.reviewSession.terminatedReason || s.terminatedReason || "",
+  };
+}
+
+// While a saved session is waiting for the candidate to choose Resume or
+// Start Over, nothing may be written over it.
+export function shouldPersistSession(pendingSaved) {
+  return !pendingSaved;
+}
+
+// What a reload should offer for a saved session, per stage. The candidate
+// always lands on the details screen with the Resume banner first; choosing
+// Resume goes to `screen`.
+export function restorePlan(saved) {
+  if (!saved) return { action: "none", screen: "details" };
+  if (saved.completed) {
+    return { action: "report", screen: saved.screen === "review" && saved.reviewSession ? "review" : "report" };
+  }
+  if (saved.screen === "interview" && saved.questions?.length) return { action: "resume", screen: "interview" };
+  if (saved.screen === "config") return { action: "resume", screen: "config" };
+  return { action: "resume", screen: "details" };
+}
+
+// Write a session payload, reporting success honestly. localStorage can
+// throw (quota exceeded, private browsing); callers must surface that
+// instead of letting the candidate believe the data is safe.
+export function writeSession(storage, payload) {
+  try {
+    storage.setItem(SESSION_KEY, JSON.stringify(payload));
+    return { ok: true, savedAt: payload.savedAt || new Date().toISOString() };
+  } catch (error) {
+    return { ok: false, error: error?.name || "StorageError" };
+  }
+}
+
+export function readSavedSession(storage) {
+  try {
+    return parseSavedSession(storage.getItem(SESSION_KEY));
+  } catch {
+    return null;
+  }
 }
 
 // ---------- Microphone status and guidance ----------
