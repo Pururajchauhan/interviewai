@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { MODES, LANGUAGES, parseResume, detectInterviewFocus, buildQuestions, scoreAnswer, followUpFor, greetingFor, reactionForLanguage, closingFor, localizeQuestion, detectHindi, HINDI_INSTRUCTION, analyzeAnswer, topMistakes, agentPrompt, liveAcknowledgement, nervousnessLevel } from "./engine.js";
 import { SESSION_KEY, serializeSession, parseSavedSession, isResumable, restoreResume, micErrorGuidance, micUnsupportedGuidance, micStatusLabel } from "./session.js";
+import { createTranscriptBuilder, beginRecognitionSession, setEchoPhrases, applyRecognitionEvent, finalizeTranscript, collapseRepeatedSentences, canInterviewerSpeak, decideAgentAction, TTS_ECHO_BUFFER_MS } from "./speech.js";
+import { createProctorState, registerViolation, recordGazeSample, classifyGaze, shouldFlagLongPauseAfterGaze, isDevtoolsShortcut } from "./proctoring.js";
 
 const SAMPLE_RESUME = `Pururaj Chauhan
 B.Tech Computer Science and Engineering (Data Science), graduating 2028
@@ -8,22 +10,6 @@ Skills: Python, SQL, Machine Learning, Pandas, NumPy, scikit-learn, Power BI, Ta
 Project: Fake News Detection using BERT - multimodal Streamlit application with text, image, video and voice inputs
 Project: CodeWithFlow - virtual internship platform built with Next.js and Supabase
 Experience: Data analysis practice projects using SQL and Python; 200+ LeetCode problems solved`;
-
-function speak(text, language, onDone, setState) {
-  try {
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = language === "Hindi" ? "hi-IN" : "en-IN";
-    u.rate = 0.98;
-    const voices = window.speechSynthesis.getVoices();
-    const v = voices.find((x) => x.lang && x.lang.toLowerCase().startsWith(language === "Hindi" ? "hi" : "en"));
-    if (v) u.voice = v;
-    u.onstart = () => setState && setState("speaking");
-    u.onend = () => { setState && setState("listening"); onDone && onDone(); };
-    u.onerror = () => { setState && setState("listening"); onDone && onDone(); };
-    window.speechSynthesis.speak(u);
-  } catch { onDone && onDone(); }
-}
 
 function Avatar({ state, mode }) {
   const label = { speaking: "Speaking", listening: "Listening", thinking: "Considering your answer", waiting: "Waiting patiently", idle: "Ready" }[state] || "Ready";
@@ -131,6 +117,8 @@ export default function App() {
   const [micGuidance, setMicGuidance] = useState("");
   const [deviceTesting, setDeviceTesting] = useState(false);
   const [finished, setFinished] = useState(false);
+  const [proctorWarning, setProctorWarning] = useState("");
+  const [terminatedReason, setTerminatedReason] = useState("");
   // A saved session from before a refresh. While this prompt is pending we do
   // not overwrite the saved data with the fresh initial state.
   const [pendingSaved, setPendingSaved] = useState(() => {
@@ -142,7 +130,7 @@ export default function App() {
   const answerRef = useRef(null);
   const stateRef = useRef({}); stateRef.current = { screen, qi, questions, results, integrity, events, hindiWarnings, answer, avatarState, language, duration, count };
   const saveRef = useRef(null);
-  saveRef.current = { screen, completed: finished, candidate, resumeText, resume, difficulty, duration, count, mode, language, questions, qi, answer, transcript, results, secondsLeft, events, integrity, hindiWarnings, reviewSession };
+  saveRef.current = { screen, completed: finished, candidate, resumeText, resume, difficulty, duration, count, mode, language, questions, qi, answer, transcript, results, secondsLeft, events, integrity, hindiWarnings, reviewSession, terminatedReason };
   const penaltyRef = useRef({});
   const questionStartRef = useRef(Date.now());
   const hindiThisQuestionRef = useRef(false);
@@ -151,14 +139,88 @@ export default function App() {
   const interruptRef = useRef(false);
   const supportiveRef = useRef(false);
   const phaseRef = useRef("idle"); // asking | answering | thinking | closing
+  const listeningRef = useRef(false);
+  const micIntentRef = useRef(false); // candidate wants the mic open
+  const ttsSpeakingRef = useRef(false);
+  const ttsMutedUntilRef = useRef(0); // recognition ignored until this time
+  const speakTokenRef = useRef(0);
+  const recentPhrasesRef = useRef([]); // recent interviewer speech, for echo filtering
+  const builderRef = useRef(null); // transcript builder for the current answer
+  const restartTimesRef = useRef([]);
+  const proctorRef = useRef(createProctorState());
+  const integrityRef = useRef(100);
+  const longAnswerNotedRef = useRef(false);
+  const lastBlurRef = useRef(0);
 
-  const logEvent = (type, detail, penalty = 0) => {
-    const now = Date.now();
-    if (penalty && penaltyRef.current[type] && now - penaltyRef.current[type] < 8000) return;
-    penaltyRef.current[type] = now;
+  const logEvent = (type, detail) => {
     setEvents((e) => [...e, { time: new Date().toLocaleTimeString(), type, detail }]);
-    if (penalty) setIntegrity((v) => Math.max(0, v - penalty));
   };
+
+  // Register a proctoring violation: escalating integrity deduction, a
+  // formal on-screen warning (visual only, never spoken over the candidate),
+  // a timestamped event for the report/review, and termination when severe
+  // violations repeat. A browser cannot see a second phone directly; these
+  // are behaviour patterns recorded for review.
+  function logViolation(key) {
+    if (phaseRef.current === "closing") return null;
+    const cooldownMs = { faceAbsent: 15000, gazeSideways: 20000, gazeDown: 20000, gazePattern: 20000, contextMenu: 15000, windowBlur: 15000 }[key] || 8000;
+    const event = registerViolation(proctorRef.current, key, { integrity: integrityRef.current, cooldownMs });
+    if (!event) return null;
+    integrityRef.current = event.integrityAfter;
+    setIntegrity(event.integrityAfter);
+    setEvents((e) => [...e, { time: new Date().toLocaleTimeString(), type: event.type, detail: event.detail }]);
+    setProctorWarning(event.warning);
+    if (event.shouldTerminate) {
+      setTerminatedReason(event.warning);
+      setTimeout(() => finishInterview(null, { terminated: true, reason: event.warning }), 600);
+    }
+    return event;
+  }
+
+  useEffect(() => {
+    if (!proctorWarning) return;
+    const t = setTimeout(() => setProctorWarning(""), 12000);
+    return () => clearTimeout(t);
+  }, [proctorWarning]);
+
+  // Interviewer speech. Strict rule: the robot never speaks while the
+  // candidate's microphone is open. Legitimate transitions (question,
+  // reaction after submission, closing) close the microphone first.
+  // Recognition results are ignored while speaking and for a short buffer
+  // afterwards, so the robot's own voice can never enter the answer.
+  function speak(text, language, onDone, setState) {
+    if (listeningRef.current || micIntentRef.current) stopListening();
+    recentPhrasesRef.current = [...recentPhrasesRef.current, { text, at: Date.now() }].slice(-6);
+    if (builderRef.current) setEchoPhrases(builderRef.current, recentPhrasesRef.current.map((x) => x.text));
+    const token = ++speakTokenRef.current;
+    let finishedUtterance = false;
+    const finish = () => {
+      if (finishedUtterance || speakTokenRef.current !== token) return;
+      finishedUtterance = true;
+      ttsSpeakingRef.current = false;
+      ttsMutedUntilRef.current = Date.now() + TTS_ECHO_BUFFER_MS;
+      setState && setState("listening");
+      onDone && onDone();
+    };
+    try {
+      if (!window.speechSynthesis) { finish(); return; }
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = language === "Hindi" ? "hi-IN" : "en-IN";
+      u.rate = 0.98;
+      const voices = window.speechSynthesis.getVoices();
+      const v = voices.find((x) => x.lang && x.lang.toLowerCase().startsWith(language === "Hindi" ? "hi" : "en"));
+      if (v) u.voice = v;
+      ttsSpeakingRef.current = true;
+      setState && setState("speaking");
+      u.onend = finish;
+      u.onerror = finish;
+      window.speechSynthesis.speak(u);
+      // Safety net: some mobile browsers never fire onend.
+      const words = text.split(/\s+/).filter(Boolean).length;
+      setTimeout(finish, Math.min(30000, 3000 + words * 550));
+    } catch { finish(); }
+  }
 
   // ---------- Session persistence (survives refresh) ----------
   const persistSession = () => {
@@ -170,7 +232,7 @@ export default function App() {
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screen, finished, candidate, resumeText, resume, difficulty, duration, count, mode, language,
-      questions, qi, answer, transcript, results, events, integrity, hindiWarnings, reviewSession, pendingSaved]);
+      questions, qi, answer, transcript, results, events, integrity, hindiWarnings, reviewSession, terminatedReason, pendingSaved]);
   useEffect(() => {
     // Timer changes every second; save on an interval so the remaining time
     // is never more than a few seconds stale after a refresh.
@@ -185,10 +247,15 @@ export default function App() {
     setCandidate(s.candidate); setResumeText(s.resumeText); setResume(restoreResume(s));
     setDifficulty(s.difficulty); setDuration(s.duration); setCount(s.count);
     setMode(s.mode); setLanguage(s.language);
-    setQuestions(s.questions); setQi(s.qi); setAnswer(s.answer);
-    setTranscript(s.transcript); setResults(s.results); setSecondsLeft(s.secondsLeft);
-    setEvents(s.events); setIntegrity(s.integrity); setHindiWarnings(s.hindiWarnings);
+    setQuestions(s.questions); setQi(s.qi); setAnswer(collapseRepeatedSentences(s.answer));
+    setTranscript(s.transcript);
+    setResults((s.results || []).map((r) => ({ ...r, answer: collapseRepeatedSentences(r.answer || "") })));
+    setSecondsLeft(s.secondsLeft);
+    setEvents(s.events); setIntegrity(s.integrity); integrityRef.current = s.integrity;
+    setHindiWarnings(s.hindiWarnings);
     setReviewSession(s.reviewSession); setFinished(Boolean(s.completed));
+    setTerminatedReason(s.terminatedReason || ""); setProctorWarning("");
+    proctorRef.current = createProctorState();
     setFormErrors({}); setNotice("");
   }
 
@@ -205,7 +272,9 @@ export default function App() {
         const q = s.questions[s.qi];
         if (q) {
           questionStartRef.current = Date.now(); lastActivityRef.current = Date.now();
-          promptStageRef.current = 0; interruptRef.current = false; phaseRef.current = "asking";
+          promptStageRef.current = 0; interruptRef.current = false; longAnswerNotedRef.current = false;
+          builderRef.current = createTranscriptBuilder({ baseText: collapseRepeatedSentences(s.answer) });
+          phaseRef.current = "asking";
           const spoken = localizeQuestion(q.text, s.language);
           setTranscript((t) => [...t, { who: "Interviewer", text: spoken }]);
           speak(spoken, s.language, () => { phaseRef.current = "answering"; lastActivityRef.current = Date.now(); }, setAvatarState);
@@ -220,7 +289,12 @@ export default function App() {
     try { localStorage.removeItem(SESSION_KEY); } catch { /* ignore */ }
     setPendingSaved(null);
     streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null;
+    micIntentRef.current = false; listeningRef.current = false;
     recogRef.current?.stop(); setListening(false);
+    try { window.speechSynthesis?.cancel(); } catch { /* ignore */ }
+    ttsSpeakingRef.current = false; builderRef.current = null;
+    proctorRef.current = createProctorState(); integrityRef.current = 100;
+    setProctorWarning(""); setTerminatedReason("");
     setScreen("details"); setFinished(false);
     setCandidate({ fullName: "", email: "", phone: "", college: "", degree: "", graduationYear: "" });
     setResumeText(""); setResume(null); setQuestions([]); setQi(0); setAnswer("");
@@ -352,10 +426,22 @@ export default function App() {
 
   useEffect(() => {
     if (screen !== "interview") return;
-    const onVis = () => { if (document.hidden) logEvent("Tab switch detected", "Candidate left the interview tab.", 8); };
-    const onFs = () => { if (!document.fullscreenElement) logEvent("Fullscreen exited", "Candidate exited fullscreen mode.", 4); };
+    const onVis = () => { if (document.hidden) logViolation("tabSwitch"); };
+    const onBlur = () => {
+      if (document.hidden) return; // tab switch already recorded
+      const now = Date.now();
+      if (now - lastBlurRef.current < 3000) return;
+      lastBlurRef.current = now;
+      logViolation("windowBlur");
+    };
+    const onFs = () => { if (!document.fullscreenElement) logViolation("fullscreenExit"); };
+    const onKey = (e) => {
+      if (isDevtoolsShortcut(e)) { e.preventDefault(); logViolation("devtoolsShortcut"); }
+    };
     document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("blur", onBlur);
     document.addEventListener("fullscreenchange", onFs);
+    document.addEventListener("keydown", onKey);
     const timer = setInterval(() => setSecondsLeft((s) => { if (s <= 1) { clearInterval(timer); finishInterview(); return 0; } return s - 1; }), 1000);
     let faceTimer = null;
     if ("FaceDetector" in window) {
@@ -364,62 +450,85 @@ export default function App() {
         const v = videoRef.current; if (!v || v.readyState < 2) return;
         try {
           const faces = await detector.detect(v);
-          if (faces.length === 0) { setFaceStatus("No face detected. Please remain in front of the camera."); logEvent("No face detected", "Candidate was not visible to the camera.", 6); }
-          else if (faces.length > 1) { setFaceStatus("Multiple faces detected."); logEvent("Multiple faces detected", `${faces.length} faces were visible.`, 10); }
-          else {
-            const b = faces[0].boundingBox; const cx = (b.x + b.width / 2) / v.videoWidth;
-            if (cx < 0.28 || cx > 0.72) { setFaceStatus("Candidate appears to be looking away from the screen."); logEvent("Gaze away (approximate)", "Face position suggests the candidate looked away.", 3); }
-            else setFaceStatus("Face detected. Candidate is present.");
-          }
+          const b = faces[0]?.boundingBox;
+          const sample = {
+            faceCount: faces.length,
+            cx: b && v.videoWidth ? (b.x + b.width / 2) / v.videoWidth : 0.5,
+            cy: b && v.videoHeight ? (b.y + b.height / 2) / v.videoHeight : 0.5,
+          };
+          const direction = classifyGaze(sample);
+          setFaceStatus({
+            absent: "No face detected. Please remain in front of the camera.",
+            multiple: "Multiple faces detected. Only the candidate may be present.",
+            sideways: "Candidate appears to be looking sideways, away from the screen.",
+            down: "Candidate appears to be looking down, away from the screen.",
+            present: "Face detected. Candidate is present.",
+          }[direction]);
+          // A single glance is recorded silently; repeated looking down or
+          // sideways becomes a formal violation (possible second device).
+          recordGazeSample(proctorRef.current, sample).forEach((key) => logViolation(key));
         } catch { /* detector unavailable */ }
       }, 2500);
-    } else if (cameraOn) setFaceStatus("Camera active. Automated face detection is not supported in this browser; tab and fullscreen monitoring remain active.");
-    return () => { document.removeEventListener("visibilitychange", onVis); document.removeEventListener("fullscreenchange", onFs); clearInterval(timer); if (faceTimer) clearInterval(faceTimer); };
+    } else if (cameraOn) setFaceStatus("Camera active. Automated face and gaze detection is not supported in this browser, so looking away cannot be detected here; tab, window-focus, fullscreen, paste and shortcut monitoring remain active.");
+    return () => { document.removeEventListener("visibilitychange", onVis); window.removeEventListener("blur", onBlur); document.removeEventListener("fullscreenchange", onFs); document.removeEventListener("keydown", onKey); clearInterval(timer); if (faceTimer) clearInterval(faceTimer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screen]);
 
 
-  // Conversational agent awareness: silence, pauses, answer length and time budget.
+  // Conversational agent awareness with the strict microphone rule:
+  // while the candidate's microphone is open the interviewer stays
+  // completely silent — every prompt and acknowledgement is visual text
+  // only. Spoken prompts happen only with the microphone closed, after a
+  // genuine long silence, and never while the candidate is speaking.
   useEffect(() => {
     if (screen !== "interview") return;
     const tick = setInterval(() => {
       const st = stateRef.current;
-      if (phaseRef.current !== "answering" || st.avatarState === "speaking") return;
+      if (phaseRef.current !== "answering" || ttsSpeakingRef.current) return;
       const now = Date.now();
-      const silentFor = (now - lastActivityRef.current) / 1000;
-      const onQuestionFor = (now - questionStartRef.current) / 1000;
       const words = (st.answer || "").split(/\s+/).filter(Boolean).length;
       const budget = Math.max(45, (st.duration * 60) / Math.max(1, st.count));
-      const say = (key) => {
-        const text = agentPrompt(st.language, key);
-        setTranscript((t) => [...t, { who: "Interviewer", text }]);
-        phaseRef.current = "asking";
-        speak(text, st.language, () => { phaseRef.current = "answering"; lastActivityRef.current = Date.now(); }, setAvatarState);
-      };
-      // Answer far too long: polite interruption, once per question.
-      if (!interruptRef.current && (words > 230 || onQuestionFor > budget * 2.2)) {
-        interruptRef.current = true;
-        setAgentStatus(st.language === "Hindi" ? "समय प्रबंधन" : "Managing time politely");
-        say("tooLong");
+
+      if (shouldFlagLongPauseAfterGaze(proctorRef.current, { now, lastActivityAt: lastActivityRef.current })) {
+        logViolation("longPauseAfterGaze");
+      }
+
+      const action = decideAgentAction({
+        phase: phaseRef.current,
+        micOpen: listeningRef.current || micIntentRef.current,
+        ttsSpeaking: ttsSpeakingRef.current,
+        now,
+        lastActivityAt: lastActivityRef.current,
+        questionStartedAt: questionStartRef.current,
+        answerWords: words,
+        promptStage: promptStageRef.current,
+        budgetSeconds: budget,
+        longAnswerNoted: longAnswerNotedRef.current,
+      });
+
+      const stageFor = { takeTime: 1, repeatOffer: 2, stillThere: 3, continuePrompt: 5 };
+      if (action.type === "visual") {
+        if (stageFor[action.key]) promptStageRef.current = stageFor[action.key];
+        if (action.key === "longAnswerNote") longAnswerNotedRef.current = true;
+        setAvatarState(action.key === "waiting" || action.key === "takeTime" ? "waiting" : "listening");
+        setAgentStatus(agentPrompt(st.language, action.key) || liveAcknowledgement(st.answer, st.language));
         return;
       }
-      // Approaching the per-question budget with a substantial answer: time check.
-      if (!interruptRef.current && words > 60 && onQuestionFor > budget * 1.5 && promptStageRef.current < 4) {
-        promptStageRef.current = 4; say("timeCheck"); return;
+      if (action.type === "speak") {
+        // Microphone is closed and the silence is genuine; only now may
+        // the interviewer speak.
+        if (!canInterviewerSpeak({ micOpen: listeningRef.current || micIntentRef.current, ttsSpeaking: ttsSpeakingRef.current })) return;
+        if (stageFor[action.key]) promptStageRef.current = stageFor[action.key];
+        const text = agentPrompt(st.language, action.key);
+        setTranscript((t) => [...t, { who: "Interviewer", text }]);
+        phaseRef.current = "asking";
+        setAvatarState("speaking");
+        speak(text, st.language, () => { phaseRef.current = "answering"; lastActivityRef.current = Date.now(); }, setAvatarState);
+        return;
       }
-      if (words === 0) {
-        // Candidate has not begun: patient waiting, then gentle prompts.
-        if (silentFor > 55 && promptStageRef.current < 3) { promptStageRef.current = 3; say("stillThere"); }
-        else if (silentFor > 30 && promptStageRef.current < 2) { promptStageRef.current = 2; say("repeatOffer"); }
-        else if (silentFor > 14 && promptStageRef.current < 1) { promptStageRef.current = 1; setAvatarState("waiting"); say("takeTime"); }
-        else if (silentFor > 7) { setAvatarState("waiting"); setAgentStatus(st.language === "Hindi" ? "धैर्यपूर्वक प्रतीक्षा" : "Waiting patiently"); }
-      } else if (silentFor > 12 && promptStageRef.current < 5) {
-        // Mid-answer pause: candidate may have finished or be thinking.
-        promptStageRef.current = 5; say("continuePrompt");
-      } else {
-        setAvatarState("listening");
-        setAgentStatus(liveAcknowledgement(st.answer, st.language));
-      }
+      // No prompt due: visual acknowledgement only, never spoken.
+      setAvatarState("listening");
+      setAgentStatus(liveAcknowledgement(st.answer, st.language));
     }, 1000);
     return () => clearInterval(tick);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -427,8 +536,11 @@ export default function App() {
 
   function askQuestion(index, qs) {
     const q = qs[index]; if (!q) return;
+    stopListening();
+    builderRef.current = null; setAnswer("");
     questionStartRef.current = Date.now(); hindiThisQuestionRef.current = false;
     lastActivityRef.current = Date.now(); promptStageRef.current = 0; interruptRef.current = false;
+    longAnswerNotedRef.current = false;
     phaseRef.current = "asking"; setAgentStatus(language === "Hindi" ? "प्रश्न पूछा जा रहा है" : "Asking the question");
     const spoken = localizeQuestion(q.text, language);
     setTranscript((t) => [...t, { who: "Interviewer", text: spoken }]);
@@ -439,7 +551,10 @@ export default function App() {
     const parsed = resume || parseResume(resumeText || SAMPLE_RESUME);
     setResume(parsed);
     const qs = buildQuestions({ resume: parsed, difficulty, count });
-    setQuestions(qs); setQi(0); setResults([]); setTranscript([]); setEvents([]); setIntegrity(100); setHindiWarnings(0); setAnswer("");
+    setQuestions(qs); setQi(0); setResults([]); setTranscript([]); setEvents([]);
+    setIntegrity(100); integrityRef.current = 100; proctorRef.current = createProctorState();
+    setProctorWarning(""); setTerminatedReason(""); builderRef.current = null;
+    setHindiWarnings(0); setAnswer("");
     setSecondsLeft(duration * 60); setFinished(false); setScreen("interview");
     setTimeout(async () => {
       await ensureDevices();
@@ -450,56 +565,143 @@ export default function App() {
     }, 350);
   }
 
+  // Close the microphone. Returns the clean final answer text.
+  function stopListening() {
+    micIntentRef.current = false;
+    listeningRef.current = false;
+    setListening(false);
+    try { recogRef.current?.stop(); } catch { /* already stopped */ }
+    if (builderRef.current) {
+      const text = finalizeTranscript(builderRef.current);
+      setAnswer(text);
+      return text;
+    }
+    return collapseRepeatedSentences(stateRef.current.answer || "");
+  }
+
+  function startRecognition(isRestart = false) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return false;
+    if (!builderRef.current) {
+      builderRef.current = createTranscriptBuilder({
+        baseText: collapseRepeatedSentences(stateRef.current.answer || ""),
+        echoPhrases: recentPhrasesRef.current.map((x) => x.text),
+      });
+    } else {
+      setEchoPhrases(builderRef.current, recentPhrasesRef.current.map((x) => x.text));
+    }
+    beginRecognitionSession(builderRef.current);
+    const r = new SR();
+    r.lang = language === "Hindi" ? "hi-IN" : "en-IN";
+    r.interimResults = true; r.continuous = true;
+    r.onresult = (e) => {
+      // Ignore everything while the interviewer is speaking and for a
+      // short buffer afterwards, so its voice is never transcribed.
+      const muted = ttsSpeakingRef.current || Date.now() < ttsMutedUntilRef.current;
+      const { text, acceptedSpeech } = applyRecognitionEvent(builderRef.current, e, { muted });
+      if (acceptedSpeech) {
+        lastActivityRef.current = Date.now();
+        setAnswer(text);
+      }
+    };
+    const markActivity = () => {
+      if (!ttsSpeakingRef.current && Date.now() >= ttsMutedUntilRef.current) {
+        lastActivityRef.current = Date.now();
+      }
+    };
+    r.onspeechstart = markActivity;
+    r.onsoundstart = markActivity;
+    r.onstart = () => { setMicStatus("granted"); setMicGuidance(""); };
+    r.onend = () => {
+      listeningRef.current = false;
+      if (builderRef.current?.interim) setAnswer(finalizeTranscript(builderRef.current));
+      // The browser often ends recognition during a pause. If the candidate
+      // still wants the microphone open, restart it; the transcript builder
+      // ignores any finals the new session replays.
+      if (micIntentRef.current && phaseRef.current === "answering" && !ttsSpeakingRef.current) {
+        const now = Date.now();
+        restartTimesRef.current = restartTimesRef.current.filter((t) => now - t < 10000);
+        if (restartTimesRef.current.length >= 6) {
+          micIntentRef.current = false; setListening(false);
+          setMicGuidance("Voice input stopped repeatedly. Please tap Answer by Voice to try again, or type your answer below.");
+          return;
+        }
+        restartTimesRef.current.push(now);
+        setTimeout(() => {
+          if (micIntentRef.current && phaseRef.current === "answering" && !ttsSpeakingRef.current) {
+            startRecognition(true);
+          } else {
+            setListening(false);
+          }
+        }, 300);
+      } else {
+        setListening(false);
+      }
+    };
+    r.onerror = (e) => {
+      const code = e?.error || "";
+      if (code === "no-speech" || code === "aborted") return; // onend restarts if still wanted
+      micIntentRef.current = false;
+      listeningRef.current = false;
+      setListening(false);
+      const g = micErrorGuidance(code);
+      setMicStatus(g.status);
+      if (g.message) setMicGuidance(g.message);
+      if (g.status === "denied" || g.status === "unavailable") answerRef.current?.focus();
+    };
+    recogRef.current = r;
+    try {
+      r.start();
+      listeningRef.current = true;
+      setListening(true);
+      setAvatarState("listening");
+      setAgentStatus(language === "Hindi" ? "सुन रहा है — साक्षात्कारकर्ता मौन रहेगा" : "Listening — the interviewer will remain silent while your microphone is open");
+      return true;
+    } catch {
+      listeningRef.current = false;
+      if (!isRestart) {
+        const g = micErrorGuidance(""); setMicStatus(g.status); setMicGuidance(g.message);
+        answerRef.current?.focus();
+      }
+      return false;
+    }
+  }
+
   function toggleListening() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
       const g = micUnsupportedGuidance(); setMicStatus(g.status); setMicGuidance(g.message);
       answerRef.current?.focus(); return;
     }
-    if (listening) { recogRef.current?.stop(); setListening(false); return; }
+    if (listening || micIntentRef.current) { stopListening(); return; }
+    // The microphone opens only for answering, never while the interviewer
+    // is speaking (echo protection) or still asking the question.
+    if (ttsSpeakingRef.current || Date.now() < ttsMutedUntilRef.current || phaseRef.current !== "answering") {
+      setMicGuidance("Please wait for the interviewer to finish the question, then tap Answer by Voice.");
+      return;
+    }
     if (micStatus === "denied" || micStatus === "unavailable" || micStatus === "unsupported") {
-      // Permission is already known to be blocked; do not trigger the
-      // browser prompt again. Show guidance and offer typed answers.
       if (!micGuidance) setMicGuidance(micErrorGuidance("not-allowed").message);
       answerRef.current?.focus(); return;
     }
-    const r = new SR();
-    r.lang = language === "Hindi" ? "hi-IN" : "en-IN";
-    r.interimResults = true; r.continuous = true;
-    r.onresult = (e) => {
-      let finalText = "";
-      for (const res of e.results) if (res.isFinal) finalText += res[0].transcript + " ";
-      if (finalText) { lastActivityRef.current = Date.now(); setAnswer((a) => (a + " " + finalText).trim()); }
-    };
-    r.onstart = () => { setMicStatus("granted"); setMicGuidance(""); };
-    r.onend = () => setListening(false);
-    r.onerror = (e) => {
-      setListening(false);
-      const g = micErrorGuidance(e?.error || "");
-      setMicStatus(g.status);
-      if (g.message) setMicGuidance(g.message);
-      if (g.status === "denied" || g.status === "unavailable") answerRef.current?.focus();
-    };
-    recogRef.current = r;
-    try { r.start(); setListening(true); setAvatarState("listening"); }
-    catch {
-      const g = micErrorGuidance(""); setMicStatus(g.status); setMicGuidance(g.message);
-      answerRef.current?.focus();
-    }
+    micIntentRef.current = true;
+    lastActivityRef.current = Date.now();
+    if (!startRecognition()) micIntentRef.current = false;
   }
 
   function submitAnswer() {
     const q = questions[qi]; if (!q) return;
-    const text = answer.trim();
+    // Closing the microphone first is what allows the interviewer to speak.
+    const text = collapseRepeatedSentences(stopListening() || answer.trim());
+    builderRef.current = null;
     if (language === "English" && detectHindi(text)) {
       const n = hindiWarnings + 1; setHindiWarnings(n); hindiThisQuestionRef.current = true;
-      logEvent("Hindi response detected", `Candidate responded in Hindi during an English interview (occurrence ${n}).`, 2);
+      logEvent("Hindi response detected", `Candidate responded in Hindi during an English interview (occurrence ${n}).`);
       setTranscript((t) => [...t, { who: "Candidate", text: text || "(no answer)" }, { who: "Interviewer", text: HINDI_INSTRUCTION }]);
       setAnswer(""); setAvatarState("speaking");
       speak(HINDI_INSTRUCTION, "English", () => askQuestion(qi, questions), setAvatarState);
       return;
     }
-    recogRef.current?.stop(); setListening(false);
     const scored = scoreAnswer(text, q);
     const record = { question: localizeQuestion(q.text, language), topic: q.topic, answer: text, keywords: q.keywords || [],
       responseSeconds: Math.round((Date.now() - questionStartRef.current) / 1000),
@@ -525,19 +727,26 @@ export default function App() {
     }, 900);
   }
 
-  function finishInterview(finalResults) {
+  function finishInterview(finalResults, opts = {}) {
     if (phaseRef.current === "closing") return;
     const res = finalResults || stateRef.current.results;
-    if (!res.length) return;
+    if (!res.length && !opts.terminated) return;
+    stopListening();
     setFinished(true);
-    const overall = Math.round(res.reduce((a, r) => a + r.score, 0) / res.length);
-    const passed = overall >= 55 && stateRef.current.integrity >= 60;
-    phaseRef.current = "closing"; setAgentStatus(language === "Hindi" ? "साक्षात्कार समाप्त किया जा रहा है" : "Concluding the interview"); speak(closingFor(language, mode, passed), language, null, setAvatarState);
+    const overall = res.length ? Math.round(res.reduce((a, r) => a + r.score, 0) / res.length) : 0;
+    const passed = !opts.terminated && overall >= 55 && integrityRef.current >= 60;
+    if (opts.terminated && opts.reason) setTerminatedReason(opts.reason);
+    phaseRef.current = "closing"; setAgentStatus(language === "Hindi" ? "साक्षात्कार समाप्त किया जा रहा है" : "Concluding the interview");
+    speak(opts.terminated
+      ? "This interview is being ended due to repeated integrity violations. Your report, including the recorded events, is ready on the next screen."
+      : closingFor(language, mode, passed), language, null, setAvatarState);
     streamRef.current?.getTracks().forEach((t) => t.stop());
     document.exitFullscreen?.().catch(() => {});
     const entry = { date: new Date().toLocaleString(), focus: detected.focus, language, mode, overall, passed,
-      integrity: stateRef.current.integrity, candidate, results: res,
-      events: stateRef.current.events, hindiWarnings: stateRef.current.hindiWarnings };
+      integrity: integrityRef.current, candidate,
+      results: res.map((r) => ({ ...r, answer: collapseRepeatedSentences(r.answer || "") })),
+      events: stateRef.current.events, hindiWarnings: stateRef.current.hindiWarnings,
+      terminatedReason: opts.terminated ? (opts.reason || terminatedReason) : "" };
     const hist = [entry, ...history].slice(0, 20); setHistory(hist);
     localStorage.setItem("interviewai-history", JSON.stringify(hist));
     setScreen("report");
@@ -554,9 +763,10 @@ export default function App() {
       `Candidate: ${candidate.fullName || resume?.name || "Candidate"}`, `Detected interview focus: ${detected.focus}`, `Interview language: ${language}`,
       `Interviewer mode: ${mode}`, `Date: ${new Date().toLocaleString()}`, "",
       `Overall score: ${overall}/100`, `Result: ${passed ? "PASS" : "FAIL"}`,
-      `Integrity score: ${integrity}/100`, `Hindi-response warnings: ${hindiWarnings}`, "",
+      `Integrity score: ${integrity}/100`, `Hindi-response warnings: ${hindiWarnings}`,
+      ...(terminatedReason ? [`Interview terminated: ${terminatedReason}`] : []), "",
       "Question-wise assessment:",
-      ...results.flatMap((r, i) => [`${i + 1}. [${r.topic}] ${r.question}`, `   Score: ${r.score}/100`, `   Answer: ${r.answer || "(no answer)"}`, `   Feedback: ${r.feedback}`, ""]),
+      ...results.flatMap((r, i) => [`${i + 1}. [${r.topic}] ${r.question}`, `   Score: ${r.score}/100`, `   Answer: ${collapseRepeatedSentences(r.answer || "") || "(no answer)"}`, `   Feedback: ${r.feedback}`, ""]),
       "Integrity events:",
       ...(events.length ? events.map((e) => `- ${e.time} — ${e.type}: ${e.detail}`) : ["- No integrity events were recorded."]),
       "", "Note: Scores are generated by an automated practice system and are indicative only.",
@@ -584,7 +794,7 @@ export default function App() {
     setNotice(""); setScreen("config");
   }
   function openReview(session) { setReviewSession(session); setFinished(true); setScreen("review"); }
-  const currentSession = { date: new Date().toLocaleString(), focus: detected.focus, language, mode, overall, passed, integrity, candidate, results, events, hindiWarnings };
+  const currentSession = { date: new Date().toLocaleString(), focus: detected.focus, language, mode, overall, passed: passed && !terminatedReason, integrity, candidate, results, events, hindiWarnings, terminatedReason };
 
   if (screen === "details") return (
     <main className="page">
@@ -717,7 +927,9 @@ export default function App() {
         <h2><span className="step">5</span>Instructions</h2>
         <ul className="instructions">
           <li>Please remain seated in front of the camera for the duration of the interview.</li>
-          <li>Please do not switch tabs or exit fullscreen mode. Such activity is recorded in the integrity report.</li>
+          <li>While your microphone is open for answering, the interviewer will remain completely silent and will not interrupt you. Guidance during that time appears as on-screen text only.</li>
+          <li>Conduct is monitored throughout: face presence, repeated looking down or sideways, tab switching, window focus, fullscreen exit, pasting into the answer box, right-click and developer-tools shortcuts. Violations receive a formal warning, reduce the integrity score, and are recorded with timestamps. Severe repeated violations will end the interview.</li>
+          <li>Please note the honest limit of browser proctoring: it cannot see a second phone or another device in the room. It detects behaviour patterns that suggest one, such as repeatedly looking down or away, and records them for review.</li>
           <li>The interview will be conducted in {language}. {language === "English" ? "Responses in Hindi will be corrected and recorded." : "Please respond in Hindi."}</li>
           <li>You may answer by voice or by typing. A formal performance report and a detailed interview review will be generated at the conclusion.</li>
         </ul>
@@ -732,7 +944,7 @@ export default function App() {
   );
 
   if (screen === "interview") return (
-    <main className="room">
+    <main className="room" onContextMenu={(e) => { e.preventDefault(); logViolation("contextMenu"); }}>
       <div className="roomBar">
         <span className="brandMini">InterviewAI</span><span>{detected.focus} · {language} · {mode} mode</span>
         <span>Question {Math.min(qi + 1, questions.length)} of {questions.length}</span>
@@ -740,6 +952,7 @@ export default function App() {
       </div>
       <div className="progressWrap"><div className="progressBar" style={{ width: `${questions.length ? (Math.min(qi + 1, questions.length) / questions.length) * 100 : 0}%` }}/></div>
       <div className="progressLabel"><span>Interview progress</span><span>{questions.length ? Math.round((Math.min(qi + 1, questions.length) / questions.length) * 100) : 0}%</span></div>
+      {proctorWarning && <div className="proctorWarning" role="alert">{proctorWarning}</div>}
       <div className="split">
         <section className="panel interviewer"><Avatar state={avatarState} mode={mode}/>
           {agentStatus && <div className="agentStatus"><span className="agentPulse"/>{agentStatus}</div>}
@@ -761,10 +974,21 @@ export default function App() {
         <div className="micBar">
           <span><span className={`statusDot ${micStatus === "granted" ? "ok" : micStatus === "checking" ? "checking" : micStatus === "unknown" ? "idle" : "bad"}`} />
             {micStatusLabel(micStatus)}</span>
-          <span className="micHint">You may answer by voice, or type your answer below.</span>
+          <span className="micHint">You may answer by voice, or type your answer below. While your microphone is open, the interviewer remains completely silent.</span>
         </div>
         {micGuidance && <p className="notice micNotice">{micGuidance}</p>}
-        <textarea ref={answerRef} rows={4} value={answer} onChange={(e) => { lastActivityRef.current = Date.now(); setAnswer(e.target.value); }}
+        <textarea ref={answerRef} rows={4} value={answer}
+          onPaste={(e) => { e.preventDefault(); logViolation("pasteAttempt"); }}
+          onDrop={(e) => { e.preventDefault(); logViolation("pasteAttempt"); }}
+          onChange={(e) => {
+            lastActivityRef.current = Date.now();
+            setAnswer(e.target.value);
+            if (builderRef.current) {
+              builderRef.current.baseText = e.target.value.trim();
+              builderRef.current.finalSegments = [];
+              builderRef.current.interim = "";
+            }
+          }}
           placeholder={language === "Hindi" ? "अपना उत्तर यहाँ लिखिए, या माइक्रोफ़ोन का उपयोग कीजिए।" : "Type your answer here, or use the microphone to answer by voice."}/>
         <div className="actions">
           <button onClick={toggleListening} className={listening ? "danger" : ""}>{listening ? "Stop Recording" : "Answer by Voice"}</button>
@@ -791,6 +1015,7 @@ export default function App() {
         <div className="brand">InterviewAI</div>
         <h1>Interview <span className="gradText">Review</span></h1>
         <p>A detailed review of every mistake made during the interview, with guidance on what a strong answer should include.</p>
+        {sess.terminatedReason && <p className="proctorWarning" role="alert">This interview was ended due to repeated integrity violations. {sess.terminatedReason}</p>}
         <div className="metaRow">
           <span className="meta">Candidate: {sess.candidate?.fullName || "-"}</span>
           <span className="meta">Focus: {sess.focus || sess.role || "-"}</span>
@@ -827,8 +1052,8 @@ export default function App() {
               <div className="bar"><span className={r.score >= 70 ? "good" : r.score >= 50 ? "mid" : "weak"} style={{ width: `${r.score}%` }}/></div>
               <span className="scoreNum">{r.score}/100</span>
             </div>
-            <p className="scoreMeta">Words: {r.words} · Filler words: {r.fillers}{r.responseSeconds ? ` · Time taken: ${r.responseSeconds} seconds` : ""}</p>
-            <div className="answerTranscript"><span className="who">Your Answer</span>{r.answer || "(no answer was given)"}</div>
+            <p className="scoreMeta">Words: {collapseRepeatedSentences(r.answer || "").split(/\s+/).filter(Boolean).length} · Filler words: {r.fillers}{r.responseSeconds ? ` · Time taken: ${r.responseSeconds} seconds` : ""}</p>
+            <div className="answerTranscript"><span className="who">Your Answer</span>{collapseRepeatedSentences(r.answer || "") || "(no answer was given)"}</div>
             {a.mistakes.length ? (
               <div className="mistakeBox">
                 <h4>Mistakes Detected</h4>
@@ -854,6 +1079,7 @@ export default function App() {
         {sess.events?.length ? sess.events.map((e, i) => (
           <p key={i} className="eventLine"><span className="eventTime">{e.time}</span> — <strong>{e.type}:</strong> {e.detail}</p>
         )) : <p className="none">No integrity events were recorded. The candidate remained present and attentive throughout.</p>}
+        <p className="scoreMeta">Note: browser proctoring cannot see a second phone or another device directly. It records behaviour patterns — repeated looking down or sideways, face absence, tab and window switching, pasting and shortcut attempts — for review.</p>
       </section>
 
       <div className="actions reportActions">
@@ -886,8 +1112,10 @@ export default function App() {
             <div className="gaugeLabel">Overall Score</div>
           </div>
         </div>
-        <div className="verdictText">{passed ? "PASS" : "FAIL"}</div>
-        <p>{passed ? "The candidate has met the required standard for this practice interview." : "The candidate has not yet met the required standard. Please review the feedback below and practise again."}</p>
+        <div className="verdictText">{passed && !terminatedReason ? "PASS" : "FAIL"}</div>
+        {terminatedReason
+          ? <p className="proctorWarning" role="alert">This interview was ended due to repeated integrity violations. {terminatedReason}</p>
+          : <p>{passed ? "The candidate has met the required standard for this practice interview." : "The candidate has not yet met the required standard. Please review the feedback below and practise again."}</p>}
         <div className="metaRow">
           <span className="meta">Candidate: {candidate.fullName || resume?.name || "-"}</span>
           <span className="meta">Detected focus: {detected.focus}</span>
@@ -908,12 +1136,12 @@ export default function App() {
       <section className="card"><h2>Question-wise Assessment</h2>
         {results.map((r, i) => <div key={i} className="qa">
           <p className="qText"><span className="topicTag">{r.topic}</span><strong>{i + 1}.</strong> {r.question}</p>
-          <p><strong>Your answer:</strong> {r.answer || "(no answer)"}</p>
+          <p><strong>Your answer:</strong> {collapseRepeatedSentences(r.answer || "") || "(no answer)"}</p>
           <div className="scoreRow">
             <div className="bar"><span className={r.score >= 70 ? "good" : r.score >= 50 ? "mid" : "weak"} style={{ width: `${r.score}%` }}/></div>
             <span className="scoreNum">{r.score}/100</span>
           </div>
-          <p className="scoreMeta">Words: {r.words} · Filler words: {r.fillers}</p>
+          <p className="scoreMeta">Words: {collapseRepeatedSentences(r.answer || "").split(/\s+/).filter(Boolean).length} · Filler words: {r.fillers}</p>
           <p><strong>Feedback:</strong> {r.feedback}</p>
         </div>)}
       </section>
