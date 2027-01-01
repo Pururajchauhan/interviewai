@@ -1,7 +1,7 @@
 // InterviewAI question engine, resume parsing and scoring.
 // Everything runs in the browser. No API keys and no paid services are used.
 
-export const ROLES = ["Data Analyst", "Data Science", "Web Development", "Human Resources / General"];
+export const FOCUS_AREAS = ["Data Analyst", "Data Science", "Web Development", "General"];
 export const MODES = ["Friendly", "Professional", "Strict"];
 
 const SKILL_WORDS = ["python","sql","excel","power bi","tableau","pandas","numpy","scikit-learn","machine learning","deep learning","bert","nlp","javascript","react","node","html","css","java","c++","git","github","docker","aws","google cloud","mysql","postgresql","mongodb","statistics","data analysis","data visualization","streamlit","flask","django","tensorflow","pytorch","spark","hadoop","communication","leadership","recruitment","payroll","training"];
@@ -18,6 +18,57 @@ export function parseResume(text) {
     if (/project/i.test(l) && l.length > 12 && l.length < 110) projects.push(l.replace(/^[-•\d.\s]+/, ""));
   });
   return { name: name || "Candidate", skills: [...new Set(skills)].slice(0, 14), projects: [...new Set(projects)].slice(0, 5), raw: text };
+}
+
+
+// Automatic interview-focus detection from the resume.
+// Weighted signals from skills, projects, education and experience decide which
+// question bank the interview draws from. No manual role selection is required.
+const FOCUS_SIGNALS = {
+  "Data Science": [
+    ["data science", 4], ["machine learning", 3], ["deep learning", 3], ["bert", 3],
+    ["nlp", 3], ["natural language", 3], ["tensorflow", 3], ["pytorch", 3],
+    ["neural network", 3], ["scikit-learn", 2], ["classification model", 2],
+    ["regression model", 2], ["model deployment", 2], ["computer vision", 2],
+    ["statistics", 1], ["python", 1],
+  ],
+  "Data Analyst": [
+    ["data analyst", 4], ["data analysis", 3], ["power bi", 3], ["tableau", 3],
+    ["data visualization", 3], ["data visualisation", 3], ["dashboard", 2],
+    ["excel", 2], ["sql", 2], ["business intelligence", 3], ["reporting", 1],
+    ["pandas", 1], ["numpy", 1], ["mysql", 1], ["postgresql", 1],
+  ],
+  "Web Development": [
+    ["web development", 4], ["full stack", 3], ["full-stack", 3], ["front-end", 3],
+    ["frontend", 3], ["back-end", 3], ["backend", 3], ["react", 3], ["next.js", 3],
+    ["node", 3], ["javascript", 3], ["typescript", 3], ["html", 2], ["css", 2],
+    ["rest api", 2], ["django", 2], ["flask", 2], ["mongodb", 1],
+  ],
+};
+const SIGNAL_LABELS = { sql: "SQL", bert: "BERT", nlp: "NLP", html: "HTML", css: "CSS",
+  "power bi": "Power BI", "next.js": "Next.js", javascript: "JavaScript",
+  typescript: "TypeScript", react: "React", node: "Node.js", mongodb: "MongoDB",
+  mysql: "MySQL", postgresql: "PostgreSQL" };
+
+export function detectInterviewFocus(resume) {
+  const text = [resume?.raw || "", ...(resume?.skills || []), ...(resume?.projects || [])]
+    .join(" ").toLowerCase();
+  const scores = {}; const evidence = {};
+  for (const [focus, signals] of Object.entries(FOCUS_SIGNALS)) {
+    scores[focus] = 0; evidence[focus] = [];
+    for (const [term, weight] of signals) {
+      if (text.includes(term)) {
+        scores[focus] += weight;
+        evidence[focus].push(SIGNAL_LABELS[term] ||
+          term.split(" ").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" "));
+      }
+    }
+  }
+  const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+  if (!ranked.length || ranked[0][1] === 0)
+    return { focus: "General", evidence: [], scores };
+  const focus = ranked[0][0];
+  return { focus, evidence: [...new Set(evidence[focus])].slice(0, 6), scores };
 }
 
 const BANK = {
@@ -51,7 +102,7 @@ const BANK = {
     "Explain the difference between SQL and NoSQL databases and when you would choose each.",
     "How do you debug a production issue reported by a user?",
   ],
-  "Human Resources / General": [
+  "General": [
     "Tell me about yourself and your career goals.",
     "Describe a challenging situation at work and how you handled it.",
     "How do you prioritise tasks when everything seems urgent?",
@@ -63,7 +114,8 @@ const BANK = {
   ],
 };
 
-export function buildQuestions({ resume, role, difficulty, count }) {
+export function buildQuestions({ resume, difficulty, count }) {
+  const focus = detectInterviewFocus(resume).focus;
   const questions = [];
   questions.push({ text: "Please introduce yourself and summarise your background.", topic: "Introduction", keywords: ["experience","skills","education","project","background"] });
   resume.projects.slice(0, 2).forEach((p) => {
@@ -72,11 +124,11 @@ export function buildQuestions({ resume, role, difficulty, count }) {
   resume.skills.slice(0, 3).forEach((s) => {
     questions.push({ text: `You have listed ${s} as a skill. How have you applied ${s} in practice, and what did you learn from it?`, topic: `Skill: ${s}`, keywords: [s.toLowerCase(), "project","used","built","learned","applied"] });
   });
-  const bank = [...(BANK[role] || BANK["Human Resources / General"])];
+  const bank = [...(BANK[focus] || BANK["General"])];
   while (questions.length < count && bank.length) {
     const idx = Math.floor(Math.random() * bank.length);
     const text = bank.splice(idx, 1)[0];
-    questions.push({ text, topic: role, keywords: text.toLowerCase().replace(/[^a-z ]/g,"").split(" ").filter((w) => w.length > 5) });
+    questions.push({ text, topic: focus, keywords: text.toLowerCase().replace(/[^a-z ]/g,"").split(" ").filter((w) => w.length > 5) });
   }
   if (difficulty === "Advanced") {
     questions.push({ text: "Describe the most difficult technical problem you have solved. What made it difficult, and how did you verify your solution?", topic: "Advanced Problem Solving", keywords: ["problem","approach","tested","verified","result","learned"] });
